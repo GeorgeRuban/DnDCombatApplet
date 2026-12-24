@@ -24,7 +24,7 @@ export default function BattleMat({ arena }: { arena: Arena }) {
           )
         })}
         {arena.characters.map((c, side) => {
-          const f = combat?.fighters[side]
+          const f = combat?.combatants[side]
           const square = f?.square ?? (side === 0 ? 3 : 9)
           const active = combat && !combat.over && combat.current === side
           return (

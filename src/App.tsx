@@ -3,7 +3,7 @@ import { Arena, SPEEDS } from './app/arena'
 import ActionBar from './components/ActionBar'
 import BattleMat from './components/BattleMat'
 import CombatLog from './components/CombatLog'
-import FighterPanel from './components/FighterPanel'
+import CombatantPanel from './components/CombatantPanel'
 import Odds from './components/Odds'
 
 export default function App() {
@@ -56,8 +56,8 @@ export default function App() {
         </section>
 
         <div className="panels">
-          <FighterPanel arena={arena} side={0} />
-          <FighterPanel arena={arena} side={1} />
+          <CombatantPanel arena={arena} side={0} />
+          <CombatantPanel arena={arena} side={1} />
         </div>
 
         <div className="lower">

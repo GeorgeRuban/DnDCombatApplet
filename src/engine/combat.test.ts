@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { decide, fightOut, simulate, step } from './ai'
 import { CHARACTERS, modifier } from './characters'
-import { Combat, type Fighter, type Option } from './combat'
+import { Combat, type Combatant, type Option } from './combat'
 import { mulberry32, setRandomSource } from './rng'
 
 const who = (id: string) => CHARACTERS.find((c) => c.id === id)!
@@ -16,11 +16,11 @@ function rolls(...dice: [number, number][]): void {
   })
 }
 
-/** A fight in which the first fighter won Initiative. */
-function fight(a: string, b: string, gap = 6): { combat: Combat; me: Fighter; foe: Fighter } {
+/** A fight in which the first combatant won Initiative. */
+function fight(a: string, b: string, gap = 6): { combat: Combat; me: Combatant; foe: Combatant } {
   rolls([20, 20], [2, 20])
   const combat = new Combat(who(a), who(b))
-  const [me, foe] = combat.fighters
+  const [me, foe] = combat.combatants
   expect(combat.actor).toBe(me)
   me.square = 3
   foe.square = 3 + gap
@@ -252,7 +252,7 @@ describe('spells', () => {
   test('Thunderwave pushes, and the wall stops it', () => {
     const { combat, foe } = fight('wizard', 'fighter', 1)
     foe.square = 12
-    combat.fighters[0].square = 11
+    combat.combatants[0].square = 11
     foe.square = 12
     rolls([1, 20], [1, 8], [1, 8])
     combat.perform(option(combat, 'thunderwave'))

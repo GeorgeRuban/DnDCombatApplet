@@ -5,7 +5,7 @@
  * its turn, so it reacts to how the dice fell.
  */
 import { type Character } from './characters'
-import { Combat, type Fighter, type Option, SQUARES, isBonus } from './combat'
+import { Combat, type Combatant, type Option, SQUARES, isBonus } from './combat'
 
 export type Decision = { kind: 'act'; option: Option } | { kind: 'move'; to: number } | { kind: 'end' }
 
@@ -15,7 +15,7 @@ const FUTURE = 0.5
 const FINISH = 4
 
 /** Average harm of the off-hand attack that a Light weapon attack would open up. */
-function followUp(combat: Combat, me: Fighter, option: Option, distance: number, chance: number): number {
+function followUp(combat: Combat, me: Combatant, option: Option, distance: number, chance: number): number {
   if (option.kind !== 'weapon' || !option.weapon.light || option.offhand || me.bonusUsed) return 0
   const saved = [me.lightAttack, me.advantageTurns] as const
   me.lightAttack = { id: option.weapon.id, thrown: false }
@@ -36,7 +36,7 @@ function followUp(combat: Combat, me: Fighter, option: Option, distance: number,
 }
 
 /** Worth of an option in hit points: harm to the enemy or healing. */
-function worth(combat: Combat, me: Fighter, option: Option, distance: number): number {
+function worth(combat: Combat, me: Combatant, option: Option, distance: number): number {
   const foe = combat.foeOf(me)
   const p = combat.preview(me, option, distance)
   if (!p) return 0
@@ -54,8 +54,8 @@ function worth(combat: Combat, me: Fighter, option: Option, distance: number): n
   return value
 }
 
-/** The most damage a fighter could expect to do from this distance, as if its turn were fresh. */
-function bestHarm(combat: Combat, me: Fighter, distance: number): number {
+/** The most damage a combatant could expect to do from this distance, as if its turn were fresh. */
+function bestHarm(combat: Combat, me: Combatant, distance: number): number {
   const saved = [me.actionUsed, me.bonusUsed, me.slotSpentThisTurn] as const
   me.actionUsed = me.bonusUsed = me.slotSpentThisTurn = false
   try {
@@ -72,7 +72,7 @@ function bestHarm(combat: Combat, me: Fighter, distance: number): number {
 }
 
 /** Harm by distance when the attacker may first walk up. */
-function threatTable(combat: Combat, me: Fighter): number[] {
+function threatTable(combat: Combat, me: Combatant): number[] {
   const still = Array.from({ length: SQUARES }, (_, gap) => (gap === 0 ? 0 : bestHarm(combat, me, gap * 5)))
   const steps = me.speed / 5
   return still.map((harm, gap) => {
@@ -111,7 +111,7 @@ export function decide(combat: Combat): Decision {
   const promise = threatTable(combat, me)
   const strike = combat.bestMelee(foe)
   const strikeCost = strike && foe.canReact ? combat.preview(foe, strike, 5)!.average : 0
-  // Dodging loses its appeal as the fight drags on, so two cautious fighters don't dodge forever.
+  // Dodging loses its appeal as the fight drags on, so two cautious combatants don't dodge forever.
   const dodgeFactor = Math.min(1, 0.6 + combat.round * 0.02)
   const wounded = 1 + (1 - me.hp / me.character.hp)
   const gapOf = (square: number) => Math.abs(square - foe.square)
@@ -158,7 +158,7 @@ export function decide(combat: Combat): Decision {
   return best
 }
 
-/** Carry out one decision for the current fighter. */
+/** Carry out one decision for the current combatant. */
 export function step(combat: Combat): void {
   const d = decide(combat)
   if (d.kind === 'act') combat.perform(d.option)

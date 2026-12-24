@@ -34,7 +34,7 @@ export class Arena {
     for (const l of this.listeners) l()
   }
 
-  /** Choosing another fighter abandons the fight. */
+  /** Choosing another character abandons the fight. */
   choose(side: Side, id: string): void {
     this.characters[side] = CHARACTERS.find((c) => c.id === id)!
     this.combat = null
@@ -89,7 +89,7 @@ export class Arena {
   }
 
   setAutoShield(side: Side, on: boolean): void {
-    if (this.combat) this.combat.fighters[side].autoShield = on
+    if (this.combat) this.combat.combatants[side].autoShield = on
     this.changed()
   }
 

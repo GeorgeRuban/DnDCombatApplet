@@ -1,9 +1,9 @@
 import type { Arena, Controller } from '../app/arena'
 import { ABILITIES, CHARACTERS, modifier } from '../engine/characters'
-import type { Fighter, Side } from '../engine/combat'
+import type { Combatant, Side } from '../engine/combat'
 import { diceText, signed } from '../engine/dice'
 
-function conditions(f: Fighter): string[] {
+function conditions(f: Combatant): string[] {
   const out: string[] = []
   if (f.advantageTurns > 0) out.push('Advantage on next attack')
   if (f.sapped) out.push('Disadvantage on next attack')
@@ -16,7 +16,7 @@ function conditions(f: Fighter): string[] {
   return out
 }
 
-function resources(f: Fighter): string[] {
+function resources(f: Combatant): string[] {
   const c = f.character
   const out: string[] = []
   if (c.slots) out.push(`Spell slots ${f.slots}/${c.slots}`)
@@ -28,9 +28,9 @@ function resources(f: Fighter): string[] {
   return out
 }
 
-export default function FighterPanel({ arena, side }: { arena: Arena; side: Side }) {
+export default function CombatantPanel({ arena, side }: { arena: Arena; side: Side }) {
   const c = arena.characters[side]
-  const f = arena.combat?.fighters[side]
+  const f = arena.combat?.combatants[side]
   const hp = f?.hp ?? c.hp
   const states = f ? conditions(f) : []
 

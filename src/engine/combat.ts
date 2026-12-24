@@ -1,6 +1,6 @@
 /**
  * One-on-one combat by the 2024 rules (SRD 5.2.1), on a lane of 5-foot squares.
- * The engine offers the current fighter's legal options and carries out the
+ * The engine offers the current combatant's legal options and carries out the
  * chosen one; who chooses (a player or ai.ts) is not its business.
  */
 import { type Character, type Spell, type Weapon, PROFICIENCY, type Ability, modifier } from './characters'
@@ -55,7 +55,7 @@ export interface Preview {
 }
 
 /** A character in a fight. */
-export class Fighter {
+export class Combatant {
   readonly character: Character
   readonly side: Side
   name: string
@@ -166,10 +166,10 @@ interface AttackRoll {
 }
 
 export class Combat {
-  readonly fighters: [Fighter, Fighter]
+  readonly combatants: [Combatant, Combatant]
   current: Side = 0
   round = 1
-  winner: Fighter | null = null
+  winner: Combatant | null = null
   draw = false
   events: CombatEvent[] = []
   private nextId = 1
@@ -177,40 +177,40 @@ export class Combat {
   private firstSide: Side = 0
 
   constructor(a: Character, b: Character) {
-    this.fighters = [new Fighter(a, 0), new Fighter(b, 1)]
-    if (a.id === b.id) this.fighters[1].name += ' II'
-    for (const f of this.fighters) {
+    this.combatants = [new Combatant(a, 0), new Combatant(b, 1)]
+    if (a.id === b.id) this.combatants[1].name += ' II'
+    for (const f of this.combatants) {
       const bonus = f.mod('dex') + (f.character.alert ? PROFICIENCY : 0)
       const d20 = rollD20(0, f.lucky)
       f.initiative = d20.value + bonus
       this.log(f, 'info', `${f.name} rolls ${f.initiative} for Initiative`)
     }
-    const [x, y] = this.fighters
+    const [x, y] = this.combatants
     const lead = x.initiative - y.initiative || x.mod('dex') - y.mod('dex') || random() - 0.5
     this.current = this.firstSide = lead >= 0 ? 0 : 1
     this.startTurn()
   }
 
-  get actor(): Fighter {
-    return this.fighters[this.current]
+  get actor(): Combatant {
+    return this.combatants[this.current]
   }
 
   get over(): boolean {
     return this.winner !== null || this.draw
   }
 
-  foeOf(f: Fighter): Fighter {
-    return this.fighters[other(f.side)]
+  foeOf(f: Combatant): Combatant {
+    return this.combatants[other(f.side)]
   }
 
   get distance(): number {
-    return Math.abs(this.fighters[0].square - this.fighters[1].square) * 5
+    return Math.abs(this.combatants[0].square - this.combatants[1].square) * 5
   }
 
-  // ---- what a fighter may do ----
+  // ---- what a combatant may do ----
 
-  /** Everything the fighter could do with an action or bonus action at this distance. */
-  optionsAt(me: Fighter, distance: number): Option[] {
+  /** Everything the combatant could do with an action or bonus action at this distance. */
+  optionsAt(me: Combatant, distance: number): Option[] {
     const out: Option[] = []
     if (this.over) return out
     const c = me.character
@@ -244,7 +244,7 @@ export class Combat {
     return this.optionsAt(this.actor, this.distance)
   }
 
-  private weaponUses(me: Fighter, weapon: Weapon, distance: number, offhand: boolean): Option[] {
+  private weaponUses(me: Combatant, weapon: Weapon, distance: number, offhand: boolean): Option[] {
     if ((me.carried.get(weapon.id) ?? 1) < 1) return []
     if (weapon.melee && distance <= 5) return [{ kind: 'weapon', weapon, thrown: false, offhand }]
     if (weapon.range && distance <= weapon.range[1]) {
@@ -253,25 +253,25 @@ export class Combat {
     return []
   }
 
-  private castable(me: Fighter, spell: Spell, distance: number): boolean {
+  private castable(me: Combatant, spell: Spell, distance: number): boolean {
     if (!me.canPayFor(spell)) return false
     if (spell.kind === 'heal') return me.hp < me.character.hp
     if (spell.kind === 'shieldOfFaith') return !me.shieldOfFaith
     return distance <= spell.range
   }
 
-  /** Whether a fighter can move through the enemy's space: Halfling Nimbleness needs a larger enemy. */
-  canPass(me: Fighter): boolean {
+  /** Whether a combatant can move through the enemy's space: Halfling Nimbleness needs a larger enemy. */
+  canPass(me: Combatant): boolean {
     return !!me.character.nimble && !this.foeOf(me).character.nimble
   }
 
   /** Feet of movement to walk between two squares. The enemy's space is Difficult Terrain. */
-  walkCost(me: Fighter, from: number, to: number): number {
+  walkCost(me: Combatant, from: number, to: number): number {
     const foe = this.foeOf(me).square
     return (Math.abs(to - from) + ((from < foe) !== (to < foe) ? 1 : 0)) * 5
   }
 
-  /** Squares the current fighter can move to. */
+  /** Squares the current combatant can move to. */
   get moves(): number[] {
     if (this.over) return []
     const me = this.actor
@@ -285,7 +285,7 @@ export class Combat {
     return out
   }
 
-  /** Whether moving there would let the enemy strike as the fighter leaves. */
+  /** Whether moving there would let the enemy strike as the combatant leaves. */
   provokes(to: number): boolean {
     const me = this.actor
     const foe = this.foeOf(me)
@@ -295,13 +295,13 @@ export class Combat {
 
   // ---- odds ----
 
-  private edgeFor(me: Fighter, foe: Fighter, ranged: boolean, distance: number, normalRange = Infinity): Edge {
+  private edgeFor(me: Combatant, foe: Combatant, ranged: boolean, distance: number, normalRange = Infinity): Edge {
     const good = me.advantageTurns > 0
     const bad = foe.dodging || me.sapped || (ranged && (distance <= 5 || distance > normalRange))
     return good === bad ? 0 : good ? 1 : -1
   }
 
-  private weaponRoll(me: Fighter, foe: Fighter, o: Option & { kind: 'weapon' }, distance: number): AttackRoll {
+  private weaponRoll(me: Combatant, foe: Combatant, o: Option & { kind: 'weapon' }, distance: number): AttackRoll {
     const ranged = o.thrown || !o.weapon.melee
     return {
       name: o.weapon.name,
@@ -311,7 +311,7 @@ export class Combat {
     }
   }
 
-  private spellRoll(me: Fighter, foe: Fighter, spell: Spell, distance: number): AttackRoll {
+  private spellRoll(me: Combatant, foe: Combatant, spell: Spell, distance: number): AttackRoll {
     return {
       name: spell.name,
       bonus: me.spellMod + PROFICIENCY,
@@ -321,7 +321,7 @@ export class Combat {
   }
 
   /** The odds and average result of an option, or null if it does no harm or healing. */
-  preview(me: Fighter, o: Option, distance: number): Preview | null {
+  preview(me: Combatant, o: Option, distance: number): Preview | null {
     const foe = this.foeOf(me)
     const sure = (average: number, dice: string): Preview => ({ chance: 1, average, onHit: average, onMiss: average, dice, edge: 0 })
     if (o.kind === 'secondWind') return sure(6.5, '1d10+1')
@@ -361,16 +361,16 @@ export class Combat {
     }
   }
 
-  private sneaks(me: Fighter, edge: Edge): boolean {
+  private sneaks(me: Combatant, edge: Edge): boolean {
     return !!me.character.sneakAttack && !me.sneakUsed && edge > 0
   }
 
-  private saveEdge(f: Fighter, ability: Ability): Edge {
+  private saveEdge(f: Combatant, ability: Ability): Edge {
     return ability === 'dex' && f.dodging ? 1 : 0
   }
 
-  /** The melee weapon a fighter would use for an Opportunity Attack. */
-  bestMelee(me: Fighter): (Option & { kind: 'weapon' }) | null {
+  /** The melee weapon a combatant would use for an Opportunity Attack. */
+  bestMelee(me: Combatant): (Option & { kind: 'weapon' }) | null {
     let best: (Option & { kind: 'weapon' }) | null = null
     let most = -Infinity
     for (const weapon of me.character.weapons) {
@@ -387,11 +387,11 @@ export class Combat {
 
   // ---- carrying it out ----
 
-  private log(f: Fighter, kind: EventKind, text: string, pop?: CombatEvent['pop']): void {
+  private log(f: Combatant, kind: EventKind, text: string, pop?: CombatEvent['pop']): void {
     this.events.push({ id: this.nextId++, round: this.round, side: f.side, kind, text, pop })
   }
 
-  /** Move the current fighter, provoking an Opportunity Attack if it leaves reach. */
+  /** Move the current combatant, provoking an Opportunity Attack if it leaves reach. */
   move(to: number): void {
     if (!this.moves.includes(to)) throw new Error(`Can't move to square ${to}`)
     const me = this.actor
@@ -412,7 +412,7 @@ export class Combat {
     this.walk(me, to)
   }
 
-  private walk(me: Fighter, to: number): void {
+  private walk(me: Combatant, to: number): void {
     const past = (to < this.foeOf(me).square) !== (me.square < this.foeOf(me).square)
     const feet = Math.abs(to - me.square) * 5
     me.moved += this.walkCost(me, me.square, to)
@@ -482,13 +482,13 @@ export class Combat {
     me.noReactions = me.shieldUp = false
     me.moved = me.dashes = 0
     me.lightAttack = null
-    // What this fighter did to the enemy lasts until the start of this turn.
+    // What this combatant did to the enemy lasts until the start of this turn.
     foe.sapped = foe.slowed = false
     // These are limits per turn, anyone's turn.
-    for (const f of this.fighters) f.sneakUsed = f.savageUsed = f.slotSpentThisTurn = false
+    for (const f of this.combatants) f.sneakUsed = f.savageUsed = f.slotSpentThisTurn = false
   }
 
-  private weaponAttack(me: Fighter, foe: Fighter, o: Option & { kind: 'weapon' }): void {
+  private weaponAttack(me: Combatant, foe: Combatant, o: Option & { kind: 'weapon' }): void {
     const { weapon } = o
     const r = this.weaponRoll(me, foe, o, this.distance)
     const mod = me.mod(weapon.ability)
@@ -520,12 +520,12 @@ export class Combat {
     if (weapon.mastery === 'Vex' && amount > 0) this.giveAdvantage(me)
   }
 
-  /** Advantage on the next attack, until the end of the fighter's next turn. */
-  private giveAdvantage(me: Fighter): void {
+  /** Advantage on the next attack, until the end of the combatant's next turn. */
+  private giveAdvantage(me: Combatant): void {
     me.advantageTurns = me === this.actor ? 2 : 1
   }
 
-  private attackRoll(me: Fighter, foe: Fighter, r: AttackRoll): { hit: boolean; crit: boolean; text: string } {
+  private attackRoll(me: Combatant, foe: Combatant, r: AttackRoll): { hit: boolean; crit: boolean; text: string } {
     const d20 = rollD20(r.edge, me.lucky)
     // Whatever was riding on the next attack roll is used up.
     me.advantageTurns = 0
@@ -540,7 +540,7 @@ export class Combat {
     return { hit, crit, text: `${d20Text(d20)}${signed(r.bonus)} = ${total} vs AC ${foe.ac}` }
   }
 
-  private castShield(f: Fighter): void {
+  private castShield(f: Combatant): void {
     f.reactionUsed = true
     f.slotSpentThisTurn = true
     f.slots--
@@ -548,7 +548,7 @@ export class Combat {
     this.log(f, 'info', `${f.name} casts Shield`, { side: f.side, text: 'Shield!' })
   }
 
-  private cast(me: Fighter, foe: Fighter, spell: Spell): void {
+  private cast(me: Combatant, foe: Combatant, spell: Spell): void {
     if (me.hasFree(spell)) me.freeSpellLeft = false
     else if (spell.level > 0) {
       me.slots--
@@ -607,20 +607,20 @@ export class Combat {
     }
   }
 
-  private push(me: Fighter, foe: Fighter, squares: number): void {
+  private push(me: Combatant, foe: Combatant, squares: number): void {
     const to = Math.min(SQUARES - 1, Math.max(0, foe.square + (foe.square > me.square ? squares : -squares)))
     if (to === foe.square) return
     this.log(me, 'move', `${foe.name} is pushed ${Math.abs(to - foe.square) * 5} ft`)
     foe.square = to
   }
 
-  private heal(f: Fighter, amount: number, name: string): void {
+  private heal(f: Combatant, amount: number, name: string): void {
     const healed = Math.min(amount, f.character.hp - f.hp)
     f.hp += healed
     this.log(f, 'heal', `${f.name} uses ${name} and regains ${healed} HP`, { side: f.side, text: `+${healed}` })
   }
 
-  private damage(me: Fighter, foe: Fighter, amount: number, how: string, type: string, crit = false): void {
+  private damage(me: Combatant, foe: Combatant, amount: number, how: string, type: string, crit = false): void {
     const absorbed = Math.min(foe.tempHp, amount)
     foe.tempHp -= absorbed
     const past = amount - absorbed - foe.hp
