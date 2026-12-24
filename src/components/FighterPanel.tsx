@@ -35,12 +35,12 @@ export default function FighterPanel({ arena, side }: { arena: Arena; side: Side
   const states = f ? conditions(f) : []
 
   return (
-    <section className={`panel side-${side}`} aria-label={`Fighter ${side + 1}`}>
+    <section className={`panel side-${side}`} aria-label={`Character ${side + 1}`}>
       <div className="choose">
-        <select aria-label={`Fighter ${side + 1}`} value={c.id} onChange={(e) => arena.choose(side, e.target.value)}>
+        <select aria-label={`Character ${side + 1}`} value={c.id} onChange={(e) => arena.choose(side, e.target.value)}>
           {CHARACTERS.map((x) => <option key={x.id} value={x.id}>{x.name}, {x.className}</option>)}
         </select>
-        <select aria-label={`Who controls fighter ${side + 1}`} value={arena.controllers[side]}
+        <select aria-label={`Who controls character ${side + 1}`} value={arena.controllers[side]}
           onChange={(e) => arena.setController(side, e.target.value as Controller)}>
           <option value="player">Played by you</option>
           <option value="computer">Played by computer</option>

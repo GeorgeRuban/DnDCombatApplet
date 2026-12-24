@@ -24,10 +24,12 @@ computer. A sibling of [HERO Combat](https://github.com/GeorgeRuban/HeroCombatAp
 The 2024 rules, from SRD 5.2.1, with these simplifications:
 
 - The arena is a single lane, 60 feet long, with no cover or darkness, so there is no Hide action.
+- You can Attack, cast a spell, Dash, Disengage or Dodge. Other actions, Unarmed Strikes, grappling and shoving are left out.
+- Tied Initiative goes to the higher Dexterity modifier, then to chance.
 - A fight ends when someone drops to 0 Hit Points. There are no Death Saving Throws.
 - Opportunity Attacks are always taken, with the best melee weapon to hand.
 - Shield is cast automatically when it would stop a hit. A checkbox turns that off.
-- Drawing and stowing weapons is free, and thrown weapons aren't picked up again.
+- Drawing and stowing weapons, and freeing a hand to cast, is free, and thrown weapons aren't picked up again.
 - The Wizard has cast Mage Armor beforehand and recovered the slot with Arcane Recovery.
 - A fight still going after 100 rounds is a draw.
 

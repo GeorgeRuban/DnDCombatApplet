@@ -17,7 +17,7 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [arena, version, computersTurn, paused, stepDelay])
 
-  const status = !combat ? 'Choose two fighters, then roll for Initiative'
+  const status = !combat ? 'Choose two characters, then press Roll for Initiative to start'
     : combat.winner ? `${combat.winner.name} wins in round ${combat.round}`
       : combat.draw ? 'Neither can finish it: a draw'
         : `Round ${combat.round}: ${combat.actor.name}’s turn`

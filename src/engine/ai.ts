@@ -114,19 +114,20 @@ export function decide(combat: Combat): Decision {
   // Dodging loses its appeal as the fight drags on, so two cautious fighters don't dodge forever.
   const dodgeFactor = Math.min(1, 0.6 + combat.round * 0.02)
   const wounded = 1 + (1 - me.hp / me.character.hp)
-  const side = me.square < foe.square ? -1 : 1
   const gapOf = (square: number) => Math.abs(square - foe.square)
 
   /** What ending the turn on this square is worth. */
   const standing = (square: number, dodging: boolean) =>
     FUTURE * (promise[gapOf(square)] - threat[gapOf(square)] * wounded * (dodging ? dodgeFactor : 1)) - gapOf(square) * 0.01
 
+  const crosses = (from: number, to: number) => (from < foe.square) !== (to < foe.square)
   const leaving = (from: number, to: number, safe: boolean) =>
-    !safe && !me.disengaged && gapOf(from) === 1 && gapOf(to) > 1 ? strikeCost : 0
+    !safe && !me.disengaged && (gapOf(from) === 1 || crosses(from, to)) && gapOf(to) > 1 ? strikeCost : 0
 
   const squares: number[] = []
-  for (let s = 0; s < SQUARES; s++) if ((s - foe.square) * side > 0) squares.push(s)
-  const feet = (a: number, b: number) => Math.abs(a - b) * 5
+  const passes = combat.canPass(me)
+  for (let s = 0; s < SQUARES; s++) if (s !== foe.square && (passes || !crosses(me.square, s))) squares.push(s)
+  const feet = (a: number, b: number) => combat.walkCost(me, a, b)
 
   let best: Decision = { kind: 'end' }
   let bestValue = -Infinity

@@ -4,3 +4,6 @@ dist/
 *.log
 .vscode/
 .idea/
+
+# Local reference copy of the SRD
+/Rules/

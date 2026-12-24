@@ -72,6 +72,8 @@ export interface Character {
   sneakAttack?: boolean
   alert?: boolean
   lucky?: boolean
+  /** Small enough, and nimble enough, to move through a Medium enemy's space. */
+  nimble?: boolean
   /** What sets the character apart, for the sheet. */
   traits: string[]
 }
@@ -113,15 +115,16 @@ const ROGUE: Character = {
   saves: ['dex', 'int'], hp: 10, ac: 14, armor: 'Leather armor', speed: 30,
   weapons: [
     { id: 'shortsword', name: 'Shortsword', dice: [1, 6], type: 'piercing', ability: 'dex', melee: true, light: true, mastery: 'Vex' },
-    dagger,
+    { ...dagger, count: 4 },
     { id: 'shortbow', name: 'Shortbow', dice: [1, 6], type: 'piercing', ability: 'dex', melee: false, range: [80, 320], mastery: 'Vex' },
   ],
   spells: [], slots: 0,
-  sneakAttack: true, alert: true, lucky: true,
+  sneakAttack: true, alert: true, lucky: true, nimble: true,
   traits: [
     'Sneak Attack: +1d6 damage once a turn when attacking with Advantage',
     'Two light weapons: after attacking with one, attack with the other as a Bonus Action',
     'Luck: reroll a 1 on the d20',
+    'Halfling Nimbleness: move through the space of a larger creature',
     'Alert: adds Proficiency Bonus to Initiative',
   ],
 }

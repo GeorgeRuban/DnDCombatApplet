@@ -260,16 +260,26 @@ export class Combat {
     return distance <= spell.range
   }
 
-  /** Squares the current fighter can move to. Nobody walks through an enemy. */
+  /** Whether a fighter can move through the enemy's space: Halfling Nimbleness needs a larger enemy. */
+  canPass(me: Fighter): boolean {
+    return !!me.character.nimble && !this.foeOf(me).character.nimble
+  }
+
+  /** Feet of movement to walk between two squares. The enemy's space is Difficult Terrain. */
+  walkCost(me: Fighter, from: number, to: number): number {
+    const foe = this.foeOf(me).square
+    return (Math.abs(to - from) + ((from < foe) !== (to < foe) ? 1 : 0)) * 5
+  }
+
+  /** Squares the current fighter can move to. */
   get moves(): number[] {
     if (this.over) return []
     const me = this.actor
     const foe = this.foeOf(me)
     const out: number[] = []
     for (let s = 0; s < SQUARES; s++) {
-      const steps = Math.abs(s - me.square)
-      if (steps === 0 || steps * 5 > me.movement) continue
-      if (s === foe.square || (s < foe.square) !== (me.square < foe.square)) continue
+      if (s === me.square || s === foe.square || this.walkCost(me, me.square, s) > me.movement) continue
+      if ((s < foe.square) !== (me.square < foe.square) && !this.canPass(me)) continue
       out.push(s)
     }
     return out
@@ -279,7 +289,8 @@ export class Combat {
   provokes(to: number): boolean {
     const me = this.actor
     const foe = this.foeOf(me)
-    return !me.disengaged && foe.canReact && this.distance <= 5 && Math.abs(to - foe.square) > 1
+    const inReach = this.distance <= 5 || (to < foe.square) !== (me.square < foe.square)
+    return !me.disengaged && foe.canReact && inReach && Math.abs(to - foe.square) > 1
   }
 
   // ---- odds ----
@@ -388,6 +399,9 @@ export class Combat {
     if (this.provokes(to)) {
       const strike = this.bestMelee(foe)
       if (strike) {
+        // The strike comes just before leaving reach, which for someone slipping past is on the far side.
+        const brink = foe.square + Math.sign(to - foe.square)
+        if (brink !== me.square) this.walk(me, brink)
         foe.reactionUsed = true
         this.log(foe, 'info', `${foe.name} makes an Opportunity Attack`)
         this.weaponAttack(foe, me, strike)
@@ -395,10 +409,15 @@ export class Combat {
         if (this.over || !this.moves.includes(to)) return
       }
     }
+    this.walk(me, to)
+  }
+
+  private walk(me: Fighter, to: number): void {
+    const past = (to < this.foeOf(me).square) !== (me.square < this.foeOf(me).square)
     const feet = Math.abs(to - me.square) * 5
+    me.moved += this.walkCost(me, me.square, to)
     me.square = to
-    me.moved += feet
-    this.log(me, 'move', `${me.name} moves ${feet} ft`)
+    this.log(me, 'move', `${me.name} moves ${feet} ft${past ? `, slipping past ${this.foeOf(me).name}` : ''}`)
   }
 
   perform(o: Option): void {

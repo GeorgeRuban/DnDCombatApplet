@@ -161,6 +161,32 @@ describe('movement', () => {
     expect(b.combat.provokes(1)).toBe(false)
   })
 
+  test('a halfling slips past a larger enemy, whose space costs double', () => {
+    const { combat, me, foe } = fight('rogue', 'cleric', 1) // squares 3 and 4
+    expect(combat.moves).toContain(5)
+    expect(combat.moves).not.toContain(4)
+    expect(combat.provokes(5)).toBe(false) // never out of reach
+    expect(combat.provokes(6)).toBe(true)
+    combat.move(5)
+    expect(me.movement).toBe(15)
+    expect(foe.reactionUsed).toBe(false)
+  })
+
+  test('running past an enemy provokes on the far side', () => {
+    const { combat, me, foe } = fight('rogue', 'cleric', 2) // squares 3 and 5
+    me.hp = 2
+    rolls([15, 20], [6, 6])
+    combat.move(8)
+    expect(foe.reactionUsed).toBe(true)
+    expect(combat.winner).toBe(foe)
+    expect(me.square).toBe(6)
+  })
+
+  test('nobody else can, and not past another halfling', () => {
+    expect(fight('fighter', 'rogue', 1).combat.moves).not.toContain(5)
+    expect(fight('rogue', 'rogue', 1).combat.moves).not.toContain(5)
+  })
+
   test('Dash doubles movement and Slow reduces it', () => {
     const { combat, me } = fight('fighter', 'rogue')
     combat.perform({ kind: 'dash' })

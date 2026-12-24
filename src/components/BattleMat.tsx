@@ -14,7 +14,7 @@ export default function BattleMat({ arena }: { arena: Arena }) {
       <div className="lane" style={{ gridTemplateColumns: `repeat(${SQUARES}, 1fr)` }}>
         {Array.from({ length: SQUARES }, (_, s) => {
           if (!moves.includes(s)) return <div key={s} className="square" />
-          const feet = Math.abs(s - combat!.actor.square) * 5
+          const feet = combat!.walkCost(combat!.actor, combat!.actor.square, s)
           const risky = combat!.provokes(s)
           const label = `Move ${feet} ft${risky ? ', provoking an Opportunity Attack' : ''}`
           return (

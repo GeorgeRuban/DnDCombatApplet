@@ -8,7 +8,7 @@ const NOTES: Partial<Record<Option['kind'], string>> = {
   adrenalineRush: 'Dash and 2 Temporary HP',
 }
 
-/** What the player's fighter can do now, with the odds. */
+/** What the player's character can do now, with the odds. */
 export default function ActionBar({ arena }: { arena: Arena }) {
   const combat = arena.combat!
   const me = combat.actor
