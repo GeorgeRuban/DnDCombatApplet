@@ -1,0 +1,653 @@
+/**
+ * One-on-one combat by the 2024 rules (SRD 5.2.1), on a lane of 5-foot squares.
+ * The engine offers the current fighter's legal options and carries out the
+ * chosen one; who chooses (a player or ai.ts) is not its business.
+ */
+import { type Character, type Spell, type Weapon, PROFICIENCY, type Ability, modifier } from './characters'
+import {
+  type D20, type Dice, type Edge, averageBestOfTwo, averageOf, critChance, diceText, hitChance, roll, rollD20,
+  saveFailChance, signed,
+} from './dice'
+import { random } from './rng'
+
+export type Side = 0 | 1
+export const other = (side: Side): Side => (side === 0 ? 1 : 0)
+
+/** The arena is a lane 60 feet long. */
+export const SQUARES = 13
+const START: readonly [number, number] = [3, 9]
+/** A fight still going after this many rounds is a draw. */
+export const MAX_ROUNDS = 100
+
+export type Option =
+  | { kind: 'weapon'; weapon: Weapon; thrown: boolean; offhand: boolean }
+  | { kind: 'spell'; spell: Spell }
+  | { kind: 'dash' | 'disengage' | 'dodge' | 'secondWind' | 'adrenalineRush' }
+
+export const isBonus = (o: Option): boolean =>
+  o.kind === 'weapon' ? o.offhand
+    : o.kind === 'spell' ? o.spell.time === 'bonus'
+      : o.kind === 'secondWind' || o.kind === 'adrenalineRush'
+
+export type EventKind = 'info' | 'hit' | 'crit' | 'miss' | 'heal' | 'move' | 'down'
+
+export interface CombatEvent {
+  id: number
+  round: number
+  side: Side
+  kind: EventKind
+  text: string
+  /** Where a floating number should appear, and what it says. */
+  pop?: { side: Side; text: string }
+}
+
+/** What to expect of an option: the chance it works and its average result. */
+export interface Preview {
+  chance: number
+  /** Average damage or healing, counting misses. */
+  average: number
+  /** Average damage when it hits. */
+  onHit: number
+  /** Average damage when it misses: Graze, or half on a save. */
+  onMiss: number
+  dice: string
+  edge: Edge
+}
+
+/** A character in a fight. */
+export class Fighter {
+  readonly character: Character
+  readonly side: Side
+  name: string
+  hp: number
+  tempHp = 0
+  square: number
+  initiative = 0
+  slots: number
+  freeSpellLeft: boolean
+  secondWinds: number
+  rushes: number
+  relentlessLeft: boolean
+  /** Remaining throwing weapons, by weapon id. */
+  carried = new Map<string, number>()
+
+  actionUsed = false
+  bonusUsed = false
+  reactionUsed = false
+  slotSpentThisTurn = false
+  moved = 0
+  dashes = 0
+  disengaged = false
+  dodging = false
+  sneakUsed = false
+  savageUsed = false
+  /** The Light weapon attacked with this turn, which allows an off-hand attack. */
+  lightAttack: { id: string; thrown: boolean } | null = null
+
+  /** Turns' ends left in which the next attack has Advantage (Vex, Guiding Bolt). */
+  advantageTurns = 0
+  sapped = false
+  slowed = false
+  noReactions = false
+  shieldUp = false
+  shieldOfFaith = false
+  /** Whether to cast Shield whenever it would stop a hit. */
+  autoShield = true
+
+  constructor(character: Character, side: Side) {
+    this.character = character
+    this.side = side
+    this.name = character.name
+    this.hp = character.hp
+    this.square = START[side]
+    this.slots = character.slots
+    this.freeSpellLeft = character.freeSpell !== undefined
+    this.secondWinds = character.secondWind ?? 0
+    this.rushes = character.adrenalineRush ?? 0
+    this.relentlessLeft = character.relentless ?? false
+    for (const w of character.weapons) if (w.count) this.carried.set(w.id, w.count)
+  }
+
+  mod(ability: Ability): number {
+    return modifier(this.character.abilities[ability])
+  }
+
+  saveBonus(ability: Ability): number {
+    return this.mod(ability) + (this.character.saves.includes(ability) ? PROFICIENCY : 0)
+  }
+
+  get lucky(): boolean {
+    return this.character.lucky ?? false
+  }
+
+  get ac(): number {
+    return this.character.ac + (this.shieldUp ? 5 : 0) + (this.shieldOfFaith ? 2 : 0)
+  }
+
+  get speed(): number {
+    return this.character.speed - (this.slowed ? 10 : 0)
+  }
+
+  /** Feet of movement left this turn. */
+  get movement(): number {
+    return Math.max(0, this.speed * (1 + this.dashes) - this.moved)
+  }
+
+  get spellMod(): number {
+    return this.character.spellAbility ? this.mod(this.character.spellAbility) : 0
+  }
+
+  get spellDc(): number {
+    return 8 + PROFICIENCY + this.spellMod
+  }
+
+  canPayFor(spell: Spell): boolean {
+    return spell.level === 0 || this.hasFree(spell) || (this.slots > 0 && !this.slotSpentThisTurn)
+  }
+
+  hasFree(spell: Spell): boolean {
+    return this.freeSpellLeft && this.character.freeSpell === spell.id
+  }
+
+  get canShield(): boolean {
+    return !!this.character.shield && this.autoShield && !this.shieldUp && !this.reactionUsed && !this.slotSpentThisTurn && this.slots > 0
+  }
+
+  get canReact(): boolean {
+    return this.hp > 0 && !this.reactionUsed && !this.noReactions
+  }
+}
+
+interface AttackRoll {
+  name: string
+  bonus: number
+  ranged: boolean
+  edge: Edge
+}
+
+export class Combat {
+  readonly fighters: [Fighter, Fighter]
+  current: Side = 0
+  round = 1
+  winner: Fighter | null = null
+  draw = false
+  events: CombatEvent[] = []
+  private nextId = 1
+  /** Who won Initiative; a round starts with their turn. */
+  private firstSide: Side = 0
+
+  constructor(a: Character, b: Character) {
+    this.fighters = [new Fighter(a, 0), new Fighter(b, 1)]
+    if (a.id === b.id) this.fighters[1].name += ' II'
+    for (const f of this.fighters) {
+      const bonus = f.mod('dex') + (f.character.alert ? PROFICIENCY : 0)
+      const d20 = rollD20(0, f.lucky)
+      f.initiative = d20.value + bonus
+      this.log(f, 'info', `${f.name} rolls ${f.initiative} for Initiative`)
+    }
+    const [x, y] = this.fighters
+    const lead = x.initiative - y.initiative || x.mod('dex') - y.mod('dex') || random() - 0.5
+    this.current = this.firstSide = lead >= 0 ? 0 : 1
+    this.startTurn()
+  }
+
+  get actor(): Fighter {
+    return this.fighters[this.current]
+  }
+
+  get over(): boolean {
+    return this.winner !== null || this.draw
+  }
+
+  foeOf(f: Fighter): Fighter {
+    return this.fighters[other(f.side)]
+  }
+
+  get distance(): number {
+    return Math.abs(this.fighters[0].square - this.fighters[1].square) * 5
+  }
+
+  // ---- what a fighter may do ----
+
+  /** Everything the fighter could do with an action or bonus action at this distance. */
+  optionsAt(me: Fighter, distance: number): Option[] {
+    const out: Option[] = []
+    if (this.over) return out
+    const c = me.character
+    if (!me.actionUsed) {
+      for (const weapon of c.weapons) out.push(...this.weaponUses(me, weapon, distance, false))
+      for (const spell of c.spells) {
+        if (spell.time === 'action' && this.castable(me, spell, distance)) out.push({ kind: 'spell', spell })
+      }
+      out.push({ kind: 'dash' }, { kind: 'disengage' }, { kind: 'dodge' })
+    }
+    if (!me.bonusUsed) {
+      if (me.lightAttack) {
+        for (const weapon of c.weapons) {
+          if (!weapon.light) continue
+          // A second dagger will do, but not the same one again.
+          const held = (me.carried.get(weapon.id) ?? 1) + (me.lightAttack.thrown ? 1 : 0)
+          if (weapon.id === me.lightAttack.id && held < 2) continue
+          out.push(...this.weaponUses(me, weapon, distance, true))
+        }
+      }
+      for (const spell of c.spells) {
+        if (spell.time === 'bonus' && this.castable(me, spell, distance)) out.push({ kind: 'spell', spell })
+      }
+      if (me.secondWinds > 0 && me.hp < c.hp) out.push({ kind: 'secondWind' })
+      if (me.rushes > 0) out.push({ kind: 'adrenalineRush' })
+    }
+    return out
+  }
+
+  get options(): Option[] {
+    return this.optionsAt(this.actor, this.distance)
+  }
+
+  private weaponUses(me: Fighter, weapon: Weapon, distance: number, offhand: boolean): Option[] {
+    if ((me.carried.get(weapon.id) ?? 1) < 1) return []
+    if (weapon.melee && distance <= 5) return [{ kind: 'weapon', weapon, thrown: false, offhand }]
+    if (weapon.range && distance <= weapon.range[1]) {
+      return [{ kind: 'weapon', weapon, thrown: weapon.melee, offhand }]
+    }
+    return []
+  }
+
+  private castable(me: Fighter, spell: Spell, distance: number): boolean {
+    if (!me.canPayFor(spell)) return false
+    if (spell.kind === 'heal') return me.hp < me.character.hp
+    if (spell.kind === 'shieldOfFaith') return !me.shieldOfFaith
+    return distance <= spell.range
+  }
+
+  /** Squares the current fighter can move to. Nobody walks through an enemy. */
+  get moves(): number[] {
+    if (this.over) return []
+    const me = this.actor
+    const foe = this.foeOf(me)
+    const out: number[] = []
+    for (let s = 0; s < SQUARES; s++) {
+      const steps = Math.abs(s - me.square)
+      if (steps === 0 || steps * 5 > me.movement) continue
+      if (s === foe.square || (s < foe.square) !== (me.square < foe.square)) continue
+      out.push(s)
+    }
+    return out
+  }
+
+  /** Whether moving there would let the enemy strike as the fighter leaves. */
+  provokes(to: number): boolean {
+    const me = this.actor
+    const foe = this.foeOf(me)
+    return !me.disengaged && foe.canReact && this.distance <= 5 && Math.abs(to - foe.square) > 1
+  }
+
+  // ---- odds ----
+
+  private edgeFor(me: Fighter, foe: Fighter, ranged: boolean, distance: number, normalRange = Infinity): Edge {
+    const good = me.advantageTurns > 0
+    const bad = foe.dodging || me.sapped || (ranged && (distance <= 5 || distance > normalRange))
+    return good === bad ? 0 : good ? 1 : -1
+  }
+
+  private weaponRoll(me: Fighter, foe: Fighter, o: Option & { kind: 'weapon' }, distance: number): AttackRoll {
+    const ranged = o.thrown || !o.weapon.melee
+    return {
+      name: o.weapon.name,
+      bonus: me.mod(o.weapon.ability) + PROFICIENCY,
+      ranged,
+      edge: this.edgeFor(me, foe, ranged, distance, o.weapon.range?.[0]),
+    }
+  }
+
+  private spellRoll(me: Fighter, foe: Fighter, spell: Spell, distance: number): AttackRoll {
+    return {
+      name: spell.name,
+      bonus: me.spellMod + PROFICIENCY,
+      ranged: !spell.melee,
+      edge: this.edgeFor(me, foe, !spell.melee, distance),
+    }
+  }
+
+  /** The odds and average result of an option, or null if it does no harm or healing. */
+  preview(me: Fighter, o: Option, distance: number): Preview | null {
+    const foe = this.foeOf(me)
+    const sure = (average: number, dice: string): Preview => ({ chance: 1, average, onHit: average, onMiss: average, dice, edge: 0 })
+    if (o.kind === 'secondWind') return sure(6.5, '1d10+1')
+    if (o.kind === 'weapon') {
+      const r = this.weaponRoll(me, foe, o, distance)
+      const mod = o.offhand ? Math.min(0, me.mod(o.weapon.ability)) : me.mod(o.weapon.ability)
+      const chance = hitChance(r.bonus, foe.ac, r.edge, me.lucky)
+      const crit = critChance(r.edge, me.lucky)
+      const savage = me.character.savageAttacker && !me.savageUsed
+      const sneak = this.sneaks(me, r.edge)
+      const weaponDice = savage ? averageBestOfTwo(o.weapon.dice) : averageOf(o.weapon.dice)
+      const dice = weaponDice + (sneak ? 3.5 : 0)
+      const graze = o.weapon.mastery === 'Graze' ? Math.max(0, me.mod(o.weapon.ability)) : 0
+      return {
+        chance, average: chance * (dice + mod) + crit * dice + (1 - chance) * graze, onHit: dice + mod, onMiss: graze,
+        dice: diceText(o.weapon.dice, mod) + (sneak ? ' + 1d6' : ''), edge: r.edge,
+      }
+    }
+    if (o.kind !== 'spell' || !o.spell.dice) return null
+    const { spell } = o
+    const average = averageOf(spell.dice!)
+    if (spell.kind === 'heal') return sure(average + me.spellMod, diceText(spell.dice!, me.spellMod))
+    if (spell.kind === 'missiles') return sure(foe.shieldUp ? 0 : 10.5, '3 × 1d4+1')
+    if (spell.kind === 'save') {
+      const edge = this.saveEdge(foe, spell.save!)
+      const chance = saveFailChance(foe.saveBonus(spell.save!), me.spellDc, edge, foe.lucky)
+      return {
+        chance, average: average * (chance + (spell.half ? (1 - chance) / 2 : 0)), onHit: average, onMiss: spell.half ? average / 2 : 0,
+        dice: diceText(spell.dice!), edge: 0,
+      }
+    }
+    const r = this.spellRoll(me, foe, spell, distance)
+    const chance = hitChance(r.bonus, foe.ac, r.edge, me.lucky)
+    return {
+      chance, average: average * (chance + critChance(r.edge, me.lucky)), onHit: average, onMiss: 0,
+      dice: diceText(spell.dice!), edge: r.edge,
+    }
+  }
+
+  private sneaks(me: Fighter, edge: Edge): boolean {
+    return !!me.character.sneakAttack && !me.sneakUsed && edge > 0
+  }
+
+  private saveEdge(f: Fighter, ability: Ability): Edge {
+    return ability === 'dex' && f.dodging ? 1 : 0
+  }
+
+  /** The melee weapon a fighter would use for an Opportunity Attack. */
+  bestMelee(me: Fighter): (Option & { kind: 'weapon' }) | null {
+    let best: (Option & { kind: 'weapon' }) | null = null
+    let most = -Infinity
+    for (const weapon of me.character.weapons) {
+      if (!weapon.melee || (me.carried.get(weapon.id) ?? 1) < 1) continue
+      const o = { kind: 'weapon' as const, weapon, thrown: false, offhand: false }
+      const { average } = this.preview(me, o, 5)!
+      if (average > most) {
+        most = average
+        best = o
+      }
+    }
+    return best
+  }
+
+  // ---- carrying it out ----
+
+  private log(f: Fighter, kind: EventKind, text: string, pop?: CombatEvent['pop']): void {
+    this.events.push({ id: this.nextId++, round: this.round, side: f.side, kind, text, pop })
+  }
+
+  /** Move the current fighter, provoking an Opportunity Attack if it leaves reach. */
+  move(to: number): void {
+    if (!this.moves.includes(to)) throw new Error(`Can't move to square ${to}`)
+    const me = this.actor
+    const foe = this.foeOf(me)
+    if (this.provokes(to)) {
+      const strike = this.bestMelee(foe)
+      if (strike) {
+        foe.reactionUsed = true
+        this.log(foe, 'info', `${foe.name} makes an Opportunity Attack`)
+        this.weaponAttack(foe, me, strike)
+        // The strike may end the fight, or slow the runner.
+        if (this.over || !this.moves.includes(to)) return
+      }
+    }
+    const feet = Math.abs(to - me.square) * 5
+    me.square = to
+    me.moved += feet
+    this.log(me, 'move', `${me.name} moves ${feet} ft`)
+  }
+
+  perform(o: Option): void {
+    const legal = this.options.some((x) => sameOption(x, o))
+    if (!legal) throw new Error(`Not possible now: ${optionName(o)}`)
+    const me = this.actor
+    const foe = this.foeOf(me)
+    if (isBonus(o)) me.bonusUsed = true
+    else me.actionUsed = true
+    switch (o.kind) {
+      case 'weapon':
+        this.weaponAttack(me, foe, o)
+        if (o.weapon.light && !o.offhand) me.lightAttack = { id: o.weapon.id, thrown: o.thrown }
+        break
+      case 'spell':
+        this.cast(me, foe, o.spell)
+        break
+      case 'dash':
+        me.dashes++
+        this.log(me, 'info', `${me.name} takes the Dash action`)
+        break
+      case 'disengage':
+        me.disengaged = true
+        this.log(me, 'info', `${me.name} takes the Disengage action`)
+        break
+      case 'dodge':
+        me.dodging = true
+        this.log(me, 'info', `${me.name} takes the Dodge action`)
+        break
+      case 'secondWind':
+        me.secondWinds--
+        this.heal(me, roll([1, 10]) + 1, 'Second Wind')
+        break
+      case 'adrenalineRush':
+        me.rushes--
+        me.dashes++
+        me.tempHp = Math.max(me.tempHp, PROFICIENCY)
+        this.log(me, 'info', `${me.name} uses Adrenaline Rush: Dash and ${PROFICIENCY} Temporary HP`)
+        break
+    }
+  }
+
+  endTurn(): void {
+    if (this.over) return
+    const me = this.actor
+    me.advantageTurns = Math.max(0, me.advantageTurns - 1)
+    const first = this.firstSide
+    this.current = other(this.current)
+    if (this.current === first) this.round++
+    if (this.round > MAX_ROUNDS) {
+      this.round = MAX_ROUNDS
+      this.draw = true
+      return
+    }
+    this.startTurn()
+  }
+
+  private startTurn(): void {
+    const me = this.actor
+    const foe = this.foeOf(me)
+    me.actionUsed = me.bonusUsed = me.reactionUsed = me.disengaged = me.dodging = false
+    me.noReactions = me.shieldUp = false
+    me.moved = me.dashes = 0
+    me.lightAttack = null
+    // What this fighter did to the enemy lasts until the start of this turn.
+    foe.sapped = foe.slowed = false
+    // These are limits per turn, anyone's turn.
+    for (const f of this.fighters) f.sneakUsed = f.savageUsed = f.slotSpentThisTurn = false
+  }
+
+  private weaponAttack(me: Fighter, foe: Fighter, o: Option & { kind: 'weapon' }): void {
+    const { weapon } = o
+    const r = this.weaponRoll(me, foe, o, this.distance)
+    const mod = me.mod(weapon.ability)
+    const sneak = this.sneaks(me, r.edge)
+    if (o.thrown) me.carried.set(weapon.id, me.carried.get(weapon.id)! - 1)
+    const result = this.attackRoll(me, foe, r)
+    if (!result.hit) {
+      this.log(me, 'miss', `${me.name} misses ${foe.name} with ${weapon.name} (${result.text})`, { side: foe.side, text: 'Miss' })
+      if (weapon.mastery === 'Graze' && mod > 0) this.damage(me, foe, mod, `${weapon.name} grazes`, weapon.type)
+      return
+    }
+    const dice: Dice = [weapon.dice[0] * (result.crit ? 2 : 1), weapon.dice[1]]
+    let amount = roll(dice)
+    if (me.character.savageAttacker && !me.savageUsed) {
+      me.savageUsed = true
+      amount = Math.max(amount, roll(dice))
+    }
+    amount += o.offhand ? Math.min(0, mod) : mod
+    if (sneak) {
+      me.sneakUsed = true
+      amount += roll([result.crit ? 2 : 1, 6])
+    }
+    amount = Math.max(0, amount)
+    const how = `${me.name} ${result.crit ? 'critically hits' : 'hits'} ${foe.name} with ${weapon.name}${sneak ? ' and Sneak Attack' : ''} (${result.text})`
+    this.damage(me, foe, amount, how, weapon.type, result.crit)
+    if (this.over) return
+    if (weapon.mastery === 'Sap') foe.sapped = true
+    if (weapon.mastery === 'Slow' && amount > 0) foe.slowed = true
+    if (weapon.mastery === 'Vex' && amount > 0) this.giveAdvantage(me)
+  }
+
+  /** Advantage on the next attack, until the end of the fighter's next turn. */
+  private giveAdvantage(me: Fighter): void {
+    me.advantageTurns = me === this.actor ? 2 : 1
+  }
+
+  private attackRoll(me: Fighter, foe: Fighter, r: AttackRoll): { hit: boolean; crit: boolean; text: string } {
+    const d20 = rollD20(r.edge, me.lucky)
+    // Whatever was riding on the next attack roll is used up.
+    me.advantageTurns = 0
+    me.sapped = false
+    const total = d20.value + r.bonus
+    const crit = d20.value === 20
+    let hit = crit || (d20.value > 1 && total >= foe.ac)
+    if (hit && !crit && total < foe.ac + 5 && foe.canShield) {
+      this.castShield(foe)
+      hit = false
+    }
+    return { hit, crit, text: `${d20Text(d20)}${signed(r.bonus)} = ${total} vs AC ${foe.ac}` }
+  }
+
+  private castShield(f: Fighter): void {
+    f.reactionUsed = true
+    f.slotSpentThisTurn = true
+    f.slots--
+    f.shieldUp = true
+    this.log(f, 'info', `${f.name} casts Shield`, { side: f.side, text: 'Shield!' })
+  }
+
+  private cast(me: Fighter, foe: Fighter, spell: Spell): void {
+    if (me.hasFree(spell)) me.freeSpellLeft = false
+    else if (spell.level > 0) {
+      me.slots--
+      me.slotSpentThisTurn = true
+    }
+    switch (spell.kind) {
+      case 'heal':
+        this.heal(me, roll(spell.dice!) + me.spellMod, spell.name)
+        return
+      case 'shieldOfFaith':
+        me.shieldOfFaith = true
+        this.log(me, 'info', `${me.name} casts Shield of Faith: AC ${me.ac}`)
+        return
+      case 'missiles': {
+        if (foe.canShield) this.castShield(foe)
+        if (foe.shieldUp) {
+          this.log(me, 'miss', `${me.name}’s Magic Missile breaks on ${foe.name}’s Shield`, { side: foe.side, text: 'Blocked' })
+          return
+        }
+        // The darts strike at once, so they are one blow.
+        this.damage(me, foe, roll([3, 4]) + 3, `${me.name} hits ${foe.name} with Magic Missile`, spell.type!)
+        return
+      }
+      case 'save': {
+        const d20 = rollD20(this.saveEdge(foe, spell.save!), foe.lucky)
+        const bonus = foe.saveBonus(spell.save!)
+        const total = d20.value + bonus
+        const saved = total >= me.spellDc
+        const text = `${spell.save!.toUpperCase()} save ${d20Text(d20)}${signed(bonus)} = ${total} vs DC ${me.spellDc}`
+        const full = roll(spell.dice!)
+        if (saved && !spell.half) {
+          this.log(me, 'miss', `${foe.name} avoids ${me.name}’s ${spell.name} (${text})`, { side: foe.side, text: 'Saved' })
+          return
+        }
+        const how = saved
+          ? `${foe.name} resists part of ${me.name}’s ${spell.name} (${text})`
+          : `${me.name}’s ${spell.name} catches ${foe.name} (${text})`
+        this.damage(me, foe, saved ? Math.floor(full / 2) : full, how, spell.type!)
+        if (!saved && !this.over && spell.rider === 'push') this.push(me, foe, 2)
+        return
+      }
+      case 'attack': {
+        const result = this.attackRoll(me, foe, this.spellRoll(me, foe, spell, this.distance))
+        if (!result.hit) {
+          this.log(me, 'miss', `${me.name} misses ${foe.name} with ${spell.name} (${result.text})`, { side: foe.side, text: 'Miss' })
+          return
+        }
+        const [count, sides] = spell.dice!
+        const how = `${me.name} ${result.crit ? 'critically hits' : 'hits'} ${foe.name} with ${spell.name} (${result.text})`
+        this.damage(me, foe, roll([count * (result.crit ? 2 : 1), sides]), how, spell.type!, result.crit)
+        if (this.over) return
+        if (spell.rider === 'edge') this.giveAdvantage(me)
+        if (spell.rider === 'slow') foe.slowed = true
+        if (spell.rider === 'noReactions') foe.noReactions = true
+      }
+    }
+  }
+
+  private push(me: Fighter, foe: Fighter, squares: number): void {
+    const to = Math.min(SQUARES - 1, Math.max(0, foe.square + (foe.square > me.square ? squares : -squares)))
+    if (to === foe.square) return
+    this.log(me, 'move', `${foe.name} is pushed ${Math.abs(to - foe.square) * 5} ft`)
+    foe.square = to
+  }
+
+  private heal(f: Fighter, amount: number, name: string): void {
+    const healed = Math.min(amount, f.character.hp - f.hp)
+    f.hp += healed
+    this.log(f, 'heal', `${f.name} uses ${name} and regains ${healed} HP`, { side: f.side, text: `+${healed}` })
+  }
+
+  private damage(me: Fighter, foe: Fighter, amount: number, how: string, type: string, crit = false): void {
+    const absorbed = Math.min(foe.tempHp, amount)
+    foe.tempHp -= absorbed
+    const past = amount - absorbed - foe.hp
+    foe.hp = Math.max(0, foe.hp - (amount - absorbed))
+    this.log(me, crit ? 'crit' : 'hit', `${how} for ${amount} ${type} damage`, { side: foe.side, text: `−${amount}` })
+    // Damage left over that equals the hit point maximum kills outright.
+    if (foe.hp === 0 && foe.relentlessLeft && past < foe.character.hp) {
+      foe.relentlessLeft = false
+      foe.hp = 1
+      this.log(foe, 'info', `${foe.name} stays up at 1 HP through Relentless Endurance`)
+    }
+    if (foe.hp === 0) {
+      foe.shieldOfFaith = false
+      this.winner = me
+      this.log(foe, 'down', `${foe.name} falls. ${me.name} wins!`)
+    } else if (foe.shieldOfFaith && amount > 0) {
+      const dc = Math.min(30, Math.max(10, Math.floor(amount / 2)))
+      const total = rollD20(0, foe.lucky).value + foe.saveBonus('con')
+      if (total < dc) {
+        foe.shieldOfFaith = false
+        this.log(foe, 'info', `${foe.name} loses Concentration on Shield of Faith (${total} vs DC ${dc})`)
+      }
+    }
+  }
+}
+
+function d20Text({ value, dice, edge }: D20): string {
+  return edge === 0 ? `${value}` : `${value} of [${dice.join(', ')}]`
+}
+
+export function sameOption(a: Option, b: Option): boolean {
+  if (a.kind === 'weapon' && b.kind === 'weapon') {
+    return a.weapon.id === b.weapon.id && a.thrown === b.thrown && a.offhand === b.offhand
+  }
+  if (a.kind === 'spell' && b.kind === 'spell') return a.spell.id === b.spell.id
+  return a.kind === b.kind
+}
+
+export function optionName(o: Option): string {
+  switch (o.kind) {
+    case 'weapon': return `${o.thrown ? 'Throw ' : ''}${o.weapon.name}${o.offhand ? ' (off hand)' : ''}`
+    case 'spell': return o.spell.name
+    case 'dash': return 'Dash'
+    case 'disengage': return 'Disengage'
+    case 'dodge': return 'Dodge'
+    case 'secondWind': return 'Second Wind'
+    case 'adrenalineRush': return 'Adrenaline Rush'
+  }
+}
