@@ -1,5 +1,5 @@
 import type { Arena, Controller } from '../app/arena'
-import { ABILITIES, CHARACTERS, modifier } from '../engine/characters'
+import { ABILITIES, modifier } from '../engine/characters'
 import type { Combatant, Side } from '../engine/combat'
 import { diceText, signed } from '../engine/dice'
 
@@ -9,10 +9,13 @@ function conditions(f: Combatant): string[] {
   if (f.sapped) out.push('Disadvantage on next attack')
   if (f.dodging) out.push('Dodging')
   if (f.disengaged) out.push('Disengaged')
-  if (f.slowed) out.push('Slowed')
+  if (f.slows.size) out.push('Slowed')
+  if (f.prone) out.push('Prone')
+  if (f.poisonedTurns) out.push('Poisoned')
+  if (f.noHealingTurns) out.push('Can’t heal')
   if (f.noReactions) out.push('No Opportunity Attacks')
   if (f.shieldUp) out.push('Shield')
-  if (f.shieldOfFaith) out.push('Shield of Faith')
+  if (f.concentration) out.push(f.character.spells.find((s) => s.id === f.concentration)!.name)
   return out
 }
 
@@ -20,11 +23,14 @@ function resources(f: Combatant): string[] {
   const c = f.character
   const out: string[] = []
   if (c.slots) out.push(`Spell slots ${f.slots}/${c.slots}`)
-  if (c.freeSpell) out.push(`Magic Initiate ${f.freeSpellLeft ? 'ready' : 'used'}`)
+  if (c.freeSpells.length) out.push(`Magic Initiate ${f.freeSpells.size ? 'ready' : 'used'}`)
+  if (c.giant) out.push(`Giant’s boon ${f.uses.get('giant')}/2`)
+  for (const s of c.spells) if (s.uses) out.push(`${s.name} ${f.uses.get(s.id)}/${s.uses}`)
+  if (c.inspired) out.push(`Heroic Inspiration ${f.inspired ? 'ready' : 'used'}`)
   if (c.secondWind) out.push(`Second Wind ${f.secondWinds}/${c.secondWind}`)
   if (c.adrenalineRush) out.push(`Adrenaline Rush ${f.rushes}/${c.adrenalineRush}`)
   if (c.relentless) out.push(`Relentless Endurance ${f.relentlessLeft ? 'ready' : 'used'}`)
-  for (const w of c.weapons) if (w.count) out.push(`${w.name}s ${f.carried.get(w.id)}/${w.count}`)
+  for (const w of c.weapons) if (w.thrown && w.count) out.push(`${w.name}s ${f.carried.get(w.id)}/${w.count}`)
   return out
 }
 
@@ -38,7 +44,7 @@ export default function CombatantPanel({ arena, side }: { arena: Arena; side: Si
     <section className={`panel side-${side}`} aria-label={`Character ${side + 1}`}>
       <div className="choose">
         <select aria-label={`Character ${side + 1}`} value={c.id} onChange={(e) => arena.choose(side, e.target.value)}>
-          {CHARACTERS.map((x) => <option key={x.id} value={x.id}>{x.name}, {x.className}</option>)}
+          {arena.roster.map((x) => <option key={x.id} value={x.id}>{x.name}, {x.className}</option>)}
         </select>
         <select aria-label={`Who controls character ${side + 1}`} value={arena.controllers[side]}
           onChange={(e) => arena.setController(side, e.target.value as Controller)}>
@@ -71,7 +77,7 @@ export default function CombatantPanel({ arena, side }: { arena: Arena; side: Si
           <tbody><tr>{ABILITIES.map((a) => <td key={a}>{c.abilities[a]} <small>{signed(modifier(c.abilities[a]))}</small></td>)}</tr></tbody>
         </table>
         <p>{c.armor}. Speed {c.speed} ft.</p>
-        <p>{c.weapons.map((w) => `${w.name} ${diceText(w.dice, modifier(c.abilities[w.ability]))}`).join(', ')}.</p>
+        <p>{c.weapons.map((w) => `${w.name} ${diceText(w.dice, modifier(c.abilities[w.ability]))}${w.mastery ? ` (${w.mastery})` : ''}`).join(', ')}.</p>
         {c.spells.length > 0 && <p>Spells: {c.spells.map((s) => s.name).join(', ')}{c.shield && ', Shield'}.</p>}
         <ul>{c.traits.map((t) => <li key={t}>{t}</li>)}</ul>
       </details>

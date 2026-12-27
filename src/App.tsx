@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Arena, SPEEDS } from './app/arena'
 import ActionBar from './components/ActionBar'
 import BattleMat from './components/BattleMat'
+import Characters from './components/Characters'
 import CombatLog from './components/CombatLog'
 import CombatantPanel from './components/CombatantPanel'
 import Odds from './components/Odds'
@@ -62,8 +63,9 @@ export default function App() {
 
         <div className="lower">
           <CombatLog combat={combat} />
-          <Odds key={arena.characters.map((c) => c.id).join()} characters={arena.characters} />
+          <Odds key={arena.characters.map((c) => JSON.stringify(c)).join()} characters={arena.characters} />
         </div>
+        <Characters arena={arena} />
       </main>
 
       <footer>

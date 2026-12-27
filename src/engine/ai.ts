@@ -5,7 +5,7 @@
  * its turn, so it reacts to how the dice fell.
  */
 import { type Character } from './characters'
-import { Combat, type Combatant, type Option, SQUARES, isBonus } from './combat'
+import { Combat, type Combatant, type Option, SQUARES, isBonus, isHarm } from './combat'
 
 export type Decision = { kind: 'act'; option: Option } | { kind: 'move'; to: number } | { kind: 'end' }
 
@@ -16,7 +16,7 @@ const FINISH = 4
 
 /** Average harm of the off-hand attack that a Light weapon attack would open up. */
 function followUp(combat: Combat, me: Combatant, option: Option, distance: number, chance: number): number {
-  if (option.kind !== 'weapon' || !option.weapon.light || option.offhand || me.bonusUsed) return 0
+  if (option.kind !== 'weapon' || !option.weapon.light || option.offhand) return 0
   const saved = [me.lightAttack, me.advantageTurns] as const
   me.lightAttack = { id: option.weapon.id, thrown: false }
   const best = (advantage: number) => {
@@ -42,15 +42,16 @@ function worth(combat: Combat, me: Combatant, option: Option, distance: number):
   if (!p) return 0
   const heals = option.kind === 'secondWind' || (option.kind === 'spell' && option.spell.kind === 'heal')
   if (heals) return Math.min(p.average, me.character.hp - me.hp) * 0.9
+  if (option.kind === 'spell' && option.spell.kind === 'tempHp') return p.average * 0.6
   let value = Math.min(p.average + followUp(combat, me, option, distance, p.chance), foe.hp + foe.tempHp)
   if (p.onMiss >= foe.hp + foe.tempHp) value += FINISH
   else if (p.onHit >= foe.hp + foe.tempHp) value += FINISH * p.chance
   if (option.kind === 'spell') {
-    if (option.spell.rider === 'edge') value += p.chance
+    if (option.spell.rider === 'edge' || option.spell.rider === 'poison') value += p.chance
     // Between equals, keep the slot.
     if (option.spell.level > 0) value -= 0.5
   }
-  if (option.kind === 'weapon' && (option.weapon.mastery === 'Vex' || option.weapon.mastery === 'Sap')) value += p.chance
+  if (option.kind === 'weapon' && option.weapon.mastery && ['Vex', 'Sap', 'Topple'].includes(option.weapon.mastery)) value += p.chance
   return value
 }
 
@@ -61,7 +62,7 @@ function bestHarm(combat: Combat, me: Combatant, distance: number): number {
   try {
     let best = 0
     for (const o of combat.optionsAt(me, distance)) {
-      if (isBonus(o) || (o.kind === 'spell' && o.spell.kind === 'heal')) continue
+      if (isBonus(o) || !isHarm(o)) continue
       const p = combat.preview(me, o, distance)
       if (p) best = Math.max(best, p.average + followUp(combat, me, o, distance, p.chance))
     }

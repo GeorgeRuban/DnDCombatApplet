@@ -1,6 +1,6 @@
 # D20 Combat
 
-First-level Dungeons & Dragons characters fight one on one, in the browser. Either side can be played by you or by the
+First-level Dungeons & Dragons characters fight one on one, in the browser. Use the ones provided or make your own. Either side can be played by you or by the
 computer. A sibling of [HERO Combat](https://github.com/GeorgeRuban/HeroCombatApplet).
 
 ## Running it
@@ -12,11 +12,14 @@ computer. A sibling of [HERO Combat](https://github.com/GeorgeRuban/HeroCombatAp
 
 ## Where things are
 
-- `src/engine/characters.ts`: the characters, weapons and spells
+- `src/engine/build.ts`: creating characters, and the ready-made ones
+- `src/engine/equipment.ts`, `spells.ts`: what there is to choose from
+- `src/engine/characters.ts`: what a finished character is
 - `src/engine/combat.ts`: the rules; knows nothing of the interface
 - `src/engine/ai.ts`: the computer player, and many-fight simulation
 - `src/engine/dice.ts`, `rng.ts`: dice, odds, and seedable randomness
 - `src/app/arena.ts`: the state behind the interface
+- `src/app/saved.ts`: characters kept in the browser, and files to share them
 - `src/components/`: the interface
 
 ## Rules
@@ -32,6 +35,23 @@ The 2024 rules, from SRD 5.2.1, with these simplifications:
 - Drawing and stowing weapons, and freeing a hand to cast, is free, and thrown weapons aren't picked up again.
 - The Wizard has cast Mage Armor beforehand and recovered the slot with Arcane Recovery.
 - A fight still going after 100 rounds is a draw.
+
+Creating characters:
+
+- Fighters, Rogues, Clerics and Wizards only. Clerics are all Protectors.
+- Choices that don't matter in a duel, such as skills and languages, are left out, and so are spells the app can't cast.
+- Equipment is bought with the gold the class and background give instead of their packages.
+- Weapons with Reach are left out. Cleave does nothing, because there is no second enemy.
+- With a shield, there is no attacking with a second weapon.
+- Humans and tieflings are Medium. A human's extra feat can't be Skilled or Magic Initiate (Druid).
+
+Things that happen by themselves, where the rules give a choice:
+
+- Heroic Inspiration rerolls the first attack that misses.
+- A goliath's boon is used at the first chance, except Cloud's Jaunt. The computer never uses Cloud's Jaunt.
+- Push always pushes the full 10 feet.
+- Anyone Prone stands up as soon as they have the movement.
+- The computer never casts Bless or Shield of Faith.
 
 ## Attribution
 

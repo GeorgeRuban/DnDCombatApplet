@@ -14,9 +14,10 @@ export default function BattleMat({ arena }: { arena: Arena }) {
       <div className="lane" style={{ gridTemplateColumns: `repeat(${SQUARES}, 1fr)` }}>
         {Array.from({ length: SQUARES }, (_, s) => {
           if (!moves.includes(s)) return <div key={s} className="square" />
-          const feet = combat!.walkCost(combat!.actor, combat!.actor.square, s)
+          const { actor } = combat!
+          const feet = actor.jaunting ? Math.abs(s - actor.square) * 5 : combat!.walkCost(actor, actor.square, s)
           const risky = combat!.provokes(s)
-          const label = `Move ${feet} ft${risky ? ', provoking an Opportunity Attack' : ''}`
+          const label = `${actor.jaunting ? 'Teleport' : 'Move'} ${feet} ft${risky ? ', provoking an Opportunity Attack' : ''}`
           return (
             <button key={s} className={`square reach${risky ? ' risky' : ''}`} onClick={() => arena.move(s)} title={label} aria-label={`${label}, to square ${s + 1}`}>
               {feet}
@@ -45,7 +46,9 @@ export default function BattleMat({ arena }: { arena: Arena }) {
       </div>
       <p className="scale">
         {combat ? `${combat.distance} ft apart` : '30 ft apart'} · each square is 5 ft
-        {moves.length > 0 && ` · ${combat!.actor.movement} ft of movement left, click a square to move`}
+        {moves.length > 0 && (combat!.actor.jaunting
+          ? ' · click a square to teleport'
+          : ` · ${combat!.actor.movement} ft of movement left, click a square to move`)}
       </p>
     </div>
   )

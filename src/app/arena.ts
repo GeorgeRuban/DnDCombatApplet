@@ -4,8 +4,10 @@
  * change and React re-renders from it.
  */
 import { step } from '../engine/ai'
-import { CHARACTERS, type Character } from '../engine/characters'
+import { type Build, CHARACTERS, makeCharacter } from '../engine/build'
+import type { Character } from '../engine/characters'
 import { Combat, type Option, type Side } from '../engine/combat'
+import { loadBuilds, saveBuilds } from './saved'
 
 export type Controller = 'player' | 'computer'
 
@@ -14,6 +16,10 @@ export const SPEEDS = [0.5, 1, 2, 4]
 const STEP_MS = 900
 
 export class Arena {
+  /** Characters the user has made. */
+  builds: Build[] = loadBuilds()
+  /** Whether they'll still be here next time. */
+  saved = true
   characters: [Character, Character] = [CHARACTERS[0], CHARACTERS[3]]
   controllers: [Controller, Controller] = ['player', 'computer']
   combat: Combat | null = null
@@ -34,9 +40,34 @@ export class Arena {
     for (const l of this.listeners) l()
   }
 
+  /** Everyone there is to choose from. */
+  get roster(): Character[] {
+    return [...CHARACTERS, ...this.builds.map(makeCharacter)]
+  }
+
+  /** Add a character, or replace the one with the same id. A new one takes the first side. */
+  saveBuild(build: Build): void {
+    const known = this.builds.some((b) => b.id === build.id)
+    this.builds = known ? this.builds.map((b) => (b.id === build.id ? build : b)) : [...this.builds, build]
+    this.saved = saveBuilds(this.builds)
+    const character = makeCharacter(build)
+    if (!known) this.characters[0] = character
+    this.characters = this.characters.map((c) => (c.id === build.id ? character : c)) as [Character, Character]
+    if (this.characters.some((c) => c.id === build.id)) this.combat = null
+    this.changed()
+  }
+
+  deleteBuild(id: string): void {
+    this.builds = this.builds.filter((b) => b.id !== id)
+    this.saved = saveBuilds(this.builds)
+    if (this.characters.some((c) => c.id === id)) this.combat = null
+    this.characters = this.characters.map((c) => (c.id === id ? CHARACTERS[0] : c)) as [Character, Character]
+    this.changed()
+  }
+
   /** Choosing another character abandons the fight. */
   choose(side: Side, id: string): void {
-    this.characters[side] = CHARACTERS.find((c) => c.id === id)!
+    this.characters[side] = this.roster.find((c) => c.id === id)!
     this.combat = null
     this.changed()
   }

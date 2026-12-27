@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { decide, fightOut, simulate, step } from './ai'
-import { CHARACTERS, modifier } from './characters'
+import { CHARACTERS } from './build'
+import { modifier } from './characters'
 import { Combat, type Combatant, type Option } from './combat'
 import { mulberry32, setRandomSource } from './rng'
 
@@ -191,7 +192,7 @@ describe('movement', () => {
     const { combat, me } = fight('fighter', 'rogue')
     combat.perform({ kind: 'dash' })
     expect(me.movement).toBe(60)
-    me.slowed = true
+    me.slows.add('mastery')
     expect(me.movement).toBe(40)
   })
 })
@@ -208,7 +209,7 @@ describe('spells', () => {
     combat.perform(option(combat, 'healing-word'))
     expect(me.hp).toBe(8)
     expect(me.slots).toBe(1)
-    expect(me.freeSpellLeft).toBe(false)
+    expect(me.freeSpells.size).toBe(0)
   })
 
   test('half damage on a save, rounded down; none from a cantrip', () => {

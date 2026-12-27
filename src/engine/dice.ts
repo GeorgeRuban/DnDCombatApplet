@@ -12,13 +12,15 @@ export const diceText = ([count, sides]: Dice, bonus = 0): string =>
 
 export const signed = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`)
 
-export const averageOf = ([count, sides]: Dice): number => (count * (sides + 1)) / 2
+/** The average roll, when dice below `low` count as `low`. */
+export const averageOf = ([count, sides]: Dice, low = 1): number =>
+  count * ((sides + 1) / 2 + (low * (low - 1)) / 2 / sides)
 
 export const die = (sides: number): number => Math.floor(random() * sides) + 1
 
-export function roll([count, sides]: Dice): number {
+export function roll([count, sides]: Dice, low = 1): number {
   let total = 0
-  for (let i = 0; i < count; i++) total += die(sides)
+  for (let i = 0; i < count; i++) total += Math.max(low, die(sides))
   return total
 }
 
@@ -81,15 +83,15 @@ export function saveFailChance(bonus: number, dc: number, edge: Edge, lucky: boo
 const bestOfTwo = new Map<string, number>()
 
 /** The average of rolling the dice twice and using the better total. */
-export function averageBestOfTwo(dice: Dice): number {
-  const key = diceText(dice)
+export function averageBestOfTwo(dice: Dice, low = 1): number {
+  const key = `${diceText(dice)}/${low}`
   const known = bestOfTwo.get(key)
   if (known !== undefined) return known
   let odds = [1]
   for (let i = 0; i < dice[0]; i++) {
     const next = new Array<number>(odds.length + dice[1]).fill(0)
     odds.forEach((p, total) => {
-      for (let n = 1; n <= dice[1]; n++) next[total + n] += p / dice[1]
+      for (let n = 1; n <= dice[1]; n++) next[total + Math.max(low, n)] += p / dice[1]
     })
     odds = next
   }

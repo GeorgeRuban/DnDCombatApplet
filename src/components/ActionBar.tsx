@@ -6,6 +6,7 @@ const NOTES: Partial<Record<Option['kind'], string>> = {
   disengage: 'Leave reach safely',
   dodge: 'Attacks against you have Disadvantage',
   adrenalineRush: 'Dash and 2 Temporary HP',
+  jaunt: 'Then click a square within 30 ft',
 }
 
 /** What the player's character can do now, with the odds. */
@@ -21,9 +22,11 @@ export default function ActionBar({ arena }: { arena: Arena }) {
       if (p.chance < 1) notes.push(`${Math.round(p.chance * 100)}%`)
       notes.push(p.dice)
       if (p.edge) notes.push(p.edge > 0 ? 'Advantage' : 'Disadvantage')
+      if (p.resisted) notes.push('Resisted')
     }
     const extra = o.kind === 'spell' ? o.spell.note : o.kind === 'weapon' ? !o.offhand && o.weapon.mastery : NOTES[o.kind]
     if (extra) notes.push(extra)
+    if (o.kind === 'spell' && o.spell.uses) notes.push(`${me.uses.get(o.spell.id)} left`)
     if (o.kind === 'spell' && o.spell.level > 0) notes.push(me.hasFree(o.spell) ? 'free' : '1 slot')
     const key = `${optionName(o)}${isBonus(o)}`
     return (
