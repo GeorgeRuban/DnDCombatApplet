@@ -13,13 +13,13 @@ computer. A sibling of [HERO Combat](https://github.com/GeorgeRuban/HeroCombatAp
 
 ## Where things are
 
-- `src/engine/combat.ts`: the rules; knows nothing of the interface
+- `src/engine/duel.ts`: the arena, and what makes a fight a duel; knows nothing of the interface
 - `src/engine/ai.ts`: the computer player, and many-fight simulation
 - `src/app/arena.ts`: the state behind the interface
 - `src/components/`: the interface
 - `five-floors-down/`: a fixed version of [Five Floors Down](https://github.com/GeorgeRuban/FiveFloorsDown), whose code
-  for characters this app shares: creating them (`src/engine/build.ts`, `src/components/Creator.tsx`), equipment, spells,
-  dice, and keeping them in the browser (`src/app/builds.ts`)
+  this app shares: the rules of combat (`src/engine/fight.ts`), creating characters (`src/engine/build.ts`,
+  `src/components/Creator.tsx`), equipment, spells, dice, and keeping characters in the browser (`src/app/builds.ts`)
 
 If `five-floors-down/` is empty, `git submodule update --init` fills it. To take up a newer version of the shared code, run
 `git submodule update --remote`, test, and commit. Don't edit the files there: change them in their own repository.
@@ -32,7 +32,7 @@ The 2024 rules, from SRD 5.2.1, with these simplifications:
 - You can Attack, cast a spell, Dash, Disengage or Dodge. Other actions, Unarmed Strikes, grappling and shoving are left out.
 - Tied Initiative goes to the higher Dexterity modifier, then to chance.
 - A fight ends when someone drops to 0 Hit Points. There are no Death Saving Throws.
-- Opportunity Attacks are always taken, with the best melee weapon to hand.
+- Opportunity Attacks are always taken, with the best melee weapon to hand, except by someone waiting to cast Shield.
 - Shield is cast automatically when it would stop a hit. A checkbox turns that off.
 - Drawing and stowing weapons, and freeing a hand to cast, is free, and thrown weapons aren't picked up again.
 - The Wizard has cast Mage Armor beforehand and recovered the slot with Arcane Recovery.
@@ -40,7 +40,7 @@ The 2024 rules, from SRD 5.2.1, with these simplifications:
 
 Creating characters:
 
-- Fighters, Rogues, Clerics and Wizards only. Clerics are all Protectors.
+- Barbarians, Clerics, Fighters, Paladins, Rogues and Wizards only. Clerics are all Protectors.
 - Choices that don't matter in a duel, such as skills and languages, are left out, and so are spells the app can't cast.
 - Equipment is bought with the gold the class and background give instead of their packages.
 - Weapons with Reach are left out. Cleave does nothing, because there is no second enemy.
@@ -54,8 +54,11 @@ Things that happen by themselves, where the rules give a choice:
 - A goliath's boon is used at the first chance, except Cloud's Jaunt. The computer never uses Cloud's Jaunt.
 - Push always pushes the full 10 feet.
 - Anyone Prone stands up as soon as they have the movement.
-- The computer never casts Bless, Shield of Faith or Resistance.
-- Resistance is offered only against damage the enemy can do. Spare the Dying has no use, since a fight ends at 0 Hit Points.
+- A Rage that would run out is kept up with a Bonus Action, if there's one left.
+- Lay on Hands heals as much as it can, and doesn't cure poison.
+- The computer never casts Bless, Shield of Faith or Resistance, and Heroism only with nothing better to do.
+- Resistance is offered only against damage the enemy can do. Spare the Dying has no use, since a fight ends at 0 Hit Points,
+  and nor does Protection from Evil and Good, since nobody here is undead.
 
 ## Attribution
 

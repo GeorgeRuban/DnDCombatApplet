@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
-import type { Combat } from '../engine/combat'
+import type { Duel } from '../engine/duel'
 
-export default function CombatLog({ combat }: { combat: Combat | null }) {
+export default function CombatLog({ combat }: { combat: Duel | null }) {
   const list = useRef<HTMLOListElement>(null)
   const count = combat?.events.length ?? 0
   useEffect(() => {
@@ -14,7 +14,7 @@ export default function CombatLog({ combat }: { combat: Combat | null }) {
       {!combat ? <p className="muted">Every roll will be written here.</p> : (
         <ol ref={list} tabIndex={0}>
           {combat.events.map((e, i) => (
-            <li key={e.id} className={`side-${e.side} ${e.kind}`}>
+            <li key={e.id} className={`side-${e.hero ? 0 : 1} ${e.kind}`}>
               <span className="round">{e.round !== combat.events[i - 1]?.round && `Round ${e.round}`}</span>
               <span>{e.text}</span>
             </li>

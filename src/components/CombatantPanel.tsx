@@ -1,32 +1,36 @@
 import type { Arena, Controller } from '../app/arena'
 import { ABILITIES, modifier } from '../../five-floors-down/src/engine/characters'
-import type { Combatant, Side } from '../engine/combat'
+import type { Actor } from '../../five-floors-down/src/engine/actor'
+import type { Side } from '../engine/duel'
 import { diceText, signed } from '../../five-floors-down/src/engine/dice'
 import { spellNames } from '../../five-floors-down/src/engine/spells'
 
-function conditions(f: Combatant): string[] {
+function conditions(f: Actor, foe: Actor): string[] {
   const out: string[] = []
-  if (f.advantageTurns > 0) out.push('Advantage on next attack')
-  if (f.sapped) out.push('Disadvantage on next attack')
+  if (foe.openings.length) out.push('Advantage on next attack')
+  if (f.sappedBy.size) out.push('Disadvantage on next attack')
   if (f.dodging) out.push('Dodging')
   if (f.disengaged) out.push('Disengaged')
   if (f.slows.size) out.push('Slowed')
   if (f.prone) out.push('Prone')
-  if (f.poisonedTurns) out.push('Poisoned')
-  if (f.noHealingTurns) out.push('Can’t heal')
+  if (f.poisoned) out.push('Poisoned')
+  if (!f.canHeal) out.push('Can’t heal')
   if (f.noReactions) out.push('No Opportunity Attacks')
   if (f.shieldUp) out.push('Shield')
+  if (f.raging) out.push('Raging')
+  if (f.favored) out.push('Divine Favor')
+  if (f.burning) out.push('On fire')
   if (f.concentration) out.push(f.character.spells.find((s) => s.id === f.concentration)!.name)
   return out
 }
 
 /** Things with limited uses that matter in a duel. */
-const POOLS = { giant: 'Giant’s boon', breath: 'Breath Weapon', secondWind: 'Second Wind', rush: 'Adrenaline Rush' }
+const POOLS = { giant: 'Giant’s boon', breath: 'Breath Weapon', secondWind: 'Second Wind', rush: 'Adrenaline Rush', rage: 'Rage', hands: 'Lay on Hands' }
 
-function resources(f: Combatant): string[] {
+function resources(f: Actor): string[] {
   const c = f.character
   const out: string[] = []
-  if (c.slots[0]) out.push(`Spell slots ${f.slots}/${c.slots[0]}`)
+  if (c.slots[0]) out.push(`Spell slots ${f.slots[0]}/${c.slots[0]}`)
   if (c.freeSpells.length) out.push(`Magic Initiate ${f.freeSpells.size ? 'ready' : 'used'}`)
   for (const [pool, name] of Object.entries(POOLS)) if (c.pools[pool]) out.push(`${name} ${f.left(pool)}/${c.pools[pool]}`)
   if (c.inspired) out.push(`Heroic Inspiration ${f.inspired ? 'ready' : 'used'}`)
@@ -39,7 +43,7 @@ export default function CombatantPanel({ arena, side }: { arena: Arena; side: Si
   const c = arena.characters[side]
   const f = arena.combat?.combatants[side]
   const hp = f?.hp ?? c.hp
-  const states = f ? conditions(f) : []
+  const states = f ? conditions(f, arena.combat!.foeOf(f)) : []
 
   return (
     <section className={`panel side-${side}`} aria-label={`Character ${side + 1}`}>

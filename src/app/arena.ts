@@ -6,7 +6,8 @@
 import { step } from '../engine/ai'
 import { type Build, CHARACTERS, makeCharacter } from '../../five-floors-down/src/engine/build'
 import type { Character } from '../../five-floors-down/src/engine/characters'
-import { Combat, type Option, type Side } from '../engine/combat'
+import type { Option } from '../../five-floors-down/src/engine/fight'
+import { Duel, type Side } from '../engine/duel'
 import { loadBuilds, saveBuilds } from '../../five-floors-down/src/app/builds'
 
 export type Controller = 'player' | 'computer'
@@ -22,7 +23,7 @@ export class Arena {
   saved = true
   characters: [Character, Character] = [CHARACTERS[0], CHARACTERS[3]]
   controllers: [Controller, Controller] = ['player', 'computer']
-  combat: Combat | null = null
+  combat: Duel | null = null
   paused = false
   speed = 1
   version = 0
@@ -78,7 +79,7 @@ export class Arena {
   }
 
   start(): void {
-    this.combat = new Combat(...this.characters)
+    this.combat = new Duel(...this.characters)
     this.paused = false
     this.changed()
   }
@@ -108,8 +109,8 @@ export class Arena {
   }
 
   move(to: number): void {
-    if (!this.playersTurn || !this.combat!.moves.includes(to)) return
-    this.combat!.move(to)
+    if (!this.playersTurn || !this.combat!.squares.has(to)) return
+    this.combat!.moveTo(to)
     this.changed()
   }
 
