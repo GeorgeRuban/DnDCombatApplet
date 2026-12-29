@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { simulate } from '../engine/ai'
-import type { Character } from '../engine/characters'
+import type { Character } from '../../five-floors-down/src/engine/characters'
 
 const FIGHTS = 1000
 const BATCH = 25

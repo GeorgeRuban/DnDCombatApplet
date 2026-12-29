@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { Arena } from '../app/arena'
-import { download, newId, readFile } from '../app/saved'
-import { type Build, PRESETS } from '../engine/build'
-import Creator from './Creator'
+import { download, newId, readFile } from '../../five-floors-down/src/app/builds'
+import { type Build, PRESETS } from '../../five-floors-down/src/engine/build'
+import Creator from '../../five-floors-down/src/components/Creator'
 
 /** The user's own characters: make, change, share and delete them. */
 export default function Characters({ arena }: { arena: Arena }) {
@@ -48,6 +48,7 @@ export default function Characters({ arena }: { arena: Arena }) {
       {editing && (
         <Creator
           start={editing}
+          duel
           onClose={() => setEditing(null)}
           onSave={(b) => {
             arena.saveBuild(b)

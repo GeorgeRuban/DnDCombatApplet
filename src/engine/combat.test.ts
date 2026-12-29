@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { decide, fightOut, simulate, step } from './ai'
-import { CHARACTERS } from './build'
-import { modifier } from './characters'
+import { CHARACTERS } from '../../five-floors-down/src/engine/build'
+import { modifier } from '../../five-floors-down/src/engine/characters'
 import { Combat, type Combatant, type Option } from './combat'
-import { mulberry32, setRandomSource } from './rng'
+import { mulberry32, setRandomSource } from '../../five-floors-down/src/engine/rng'
 
 const who = (id: string) => CHARACTERS.find((c) => c.id === id)!
 

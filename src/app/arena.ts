@@ -4,10 +4,10 @@
  * change and React re-renders from it.
  */
 import { step } from '../engine/ai'
-import { type Build, CHARACTERS, makeCharacter } from '../engine/build'
-import type { Character } from '../engine/characters'
+import { type Build, CHARACTERS, makeCharacter } from '../../five-floors-down/src/engine/build'
+import type { Character } from '../../five-floors-down/src/engine/characters'
 import { Combat, type Option, type Side } from '../engine/combat'
-import { loadBuilds, saveBuilds } from './saved'
+import { loadBuilds, saveBuilds } from '../../five-floors-down/src/app/builds'
 
 export type Controller = 'player' | 'computer'
 
@@ -42,7 +42,7 @@ export class Arena {
 
   /** Everyone there is to choose from. */
   get roster(): Character[] {
-    return [...CHARACTERS, ...this.builds.map(makeCharacter)]
+    return [...CHARACTERS, ...this.builds.map((b) => makeCharacter(b))]
   }
 
   /** Add a character, or replace the one with the same id. A new one takes the first side. */

@@ -4,7 +4,7 @@
  * is likely to take next turn. Called again after each step until it ends
  * its turn, so it reacts to how the dice fell.
  */
-import { type Character } from './characters'
+import { type Character } from '../../five-floors-down/src/engine/characters'
 import { Combat, type Combatant, type Option, SQUARES, isBonus, isHarm } from './combat'
 
 export type Decision = { kind: 'act'; option: Option } | { kind: 'move'; to: number } | { kind: 'end' }

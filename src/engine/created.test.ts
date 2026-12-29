@@ -1,14 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import { simulate, step } from './ai'
 import {
-  BACKGROUNDS, type Build, CHARACTERS, CLASSES, CLASS_NAMES, FEATS, type FeatId, PRESETS, SPECIES, STANDARD_ARRAY, STYLES,
-  type StyleId, goldFor, goldSpent, makeCharacter, pointsSpent, problems, readBuild, spellsOn,
-} from './build'
-import { ABILITIES, type Ability, type Character } from './characters'
+  BACKGROUNDS, type Build, CLASSES, CLASS_NAMES, FEATS, type FeatId, PRESETS, SPECIES, STANDARD_ARRAY, STYLES,
+  type StyleId, goldFor, goldSpent, makeCharacter, problems, spellsOn,
+} from '../../five-floors-down/src/engine/build'
+import { ABILITIES, type Ability } from '../../five-floors-down/src/engine/characters'
 import { Combat, type Combatant, type Option } from './combat'
-import { averageBestOfTwo, averageOf } from './dice'
-import { ARMOR, WEAPONS } from './equipment'
-import { mulberry32, random, setRandomSource } from './rng'
+import { ARMOR, WEAPONS } from '../../five-floors-down/src/engine/equipment'
+import { mulberry32, random, setRandomSource } from '../../five-floors-down/src/engine/rng'
 
 function rolls(...dice: [number, number][]): void {
   const queue = [...dice]
@@ -41,99 +40,7 @@ const use = (combat: Combat, id: string, offhand = false) => {
 const { Fighter, Rogue, Cleric, Wizard } = PRESETS
 const goliath = (lineage: string): Build => ({ ...Fighter, species: 'goliath', lineage })
 
-describe('building', () => {
-  test('the ready-made characters come out as they were written by hand', () => {
-    const row = (c: Character) => [c.hp, c.ac, c.speed, c.slots, c.spellAbility, ...ABILITIES.map((a) => c.abilities[a])]
-    expect(CHARACTERS.map(row)).toEqual([
-      [12, 17, 30, 0, undefined, 17, 13, 15, 8, 12, 10],
-      [10, 14, 30, 0, undefined, 8, 17, 15, 13, 12, 10],
-      [11, 16, 30, 2, 'wis', 13, 12, 14, 8, 17, 11],
-      [8, 15, 30, 2, 'int', 8, 14, 14, 17, 12, 10],
-    ])
-    const weapons = CHARACTERS.flatMap((c) => c.weapons.map((w) => `${w.name} ${w.dice.join('d')} ${w.ability} ${w.mastery ?? '-'} ${w.count ?? 1}`))
-    expect(weapons.sort()).toEqual([
-      'Dagger 1d4 dex - 2', 'Dagger 1d4 dex - 4', 'Flail 1d8 str Sap 1', 'Greatsword 2d6 str Graze 1', 'Javelin 1d6 str Slow 8',
-      'Mace 1d6 str - 1', 'Quarterstaff 1d8 str - 1', 'Shortbow 1d6 dex Vex 1', 'Shortsword 1d6 dex Vex 1',
-    ])
-    for (const b of Object.values(PRESETS)) expect(problems(b)).toEqual([])
-  })
-
-  test('the standard array costs all 27 points', () => {
-    expect(pointsSpent(Object.fromEntries(ABILITIES.map((a, i) => [a, STANDARD_ARRAY[i]])) as Record<Ability, number>)).toBe(27)
-  })
-
-  test('illegal choices are explained', () => {
-    const wrong = (b: Partial<Build>, base = Fighter) => problems({ ...base, ...b }).join(' ')
-    expect(wrong({ name: ' ' })).toMatch(/name/)
-    expect(wrong({ scores: { ...Fighter.scores, cha: 15 } })).toMatch(/only 27/)
-    expect(wrong({ scores: { ...Fighter.scores, str: 16 } })).toMatch(/8 to 15/)
-    expect(wrong({ plusOne: 'cha' })).toMatch(/can’t raise/)
-    expect(wrong({ plusOne: 'str' })).toMatch(/two different/)
-    expect(wrong({ plusOne: null })).toMatch(/two different/)
-    expect(wrong({ plusTwo: null, plusOne: null })).toBe('')
-    expect(wrong({ shield: true })).toMatch(/two hands/)
-    expect(wrong({ armor: 'splint' })).toMatch(/cost/)
-    expect(wrong({ species: 'elf' })).toMatch(/lineage/)
-    expect(wrong({ species: 'human', humanFeat: 'savage-attacker' })).toMatch(/already/)
-    expect(wrong({ armor: 'leather' }, Wizard)).toMatch(/trained/)
-    expect(wrong({ weapons: { longsword: 1 } }, Rogue)).toMatch(/proficient/)
-    expect(wrong({ spells: ['fire-bolt'] })).toMatch(/Fighter/)
-    expect(wrong({ masteries: ['mace'] }, Cleric)).toMatch(/master/)
-    expect(wrong({ style: 'archery' }, Rogue)).toMatch(/Only a Fighter/)
-  })
-
-  test('armor class, speed and hit points', () => {
-    const c = (b: Partial<Build>, base = Fighter) => makeCharacter({ ...base, ...b })
-    expect(c({ armor: null }).ac).toBe(11) // Defense needs armor
-    expect(c({ armor: 'scale-mail', style: 'archery', scores: { ...Fighter.scores, dex: 15 }, plusOne: 'dex' }).ac).toBe(16) // Dexterity counts for at most 2
-    expect(c({ scores: { ...Fighter.scores, str: 10 } }).speed).toBe(20) // too weak for chain mail
-    expect(c({ species: 'elf', lineage: 'wood' }).speed).toBe(35)
-    expect(c({ species: 'dwarf' }).hp).toBe(13)
-    expect(c({ spells: ['fire-bolt'] }, Wizard).ac).toBe(12) // no Mage Armor
-  })
-
-  test('weapons follow how they’re held', () => {
-    const w = (b: Partial<Build>, id: string) => makeCharacter({ ...Fighter, weapons: { [id]: 2 }, masteries: [], ...b }).weapons[0]
-    expect(w({}, 'longsword').dice).toEqual([1, 10])
-    expect(w({ shield: true }, 'longsword').dice).toEqual([1, 8])
-    expect(w({}, 'spear')).toMatchObject({ dice: [1, 8], thrownDice: [1, 6] })
-    expect(w({ style: 'archery' }, 'longbow').bonus).toBe(2)
-    expect(w({ style: 'archery' }, 'javelin').bonus).toBeUndefined() // thrown, but a melee weapon
-    expect(w({ style: 'great-weapon' }, 'longsword').minDie).toBe(3)
-    expect(w({ style: 'great-weapon', shield: true }, 'longsword').minDie).toBeUndefined()
-    expect(w({ scores: { ...Fighter.scores, dex: 8 } }, 'longbow').clumsy).toBe(true)
-    expect(w({ masteries: ['greataxe'] }, 'greataxe').mastery).toBeUndefined()
-  })
-
-  test('spells from feats and species', () => {
-    const sage: Build = { ...Fighter, background: 'sage', plusTwo: 'con', plusOne: 'int', armor: null, featSpells: ['true-strike', 'mage-armor'] }
-    expect(problems(sage)).toEqual([])
-    const c = makeCharacter(sage)
-    expect(c.ac).toBe(14)
-    expect(c.freeSpells).toEqual([]) // already cast
-    expect(c.spellAbility).toBe('wis') // the best of the three
-    expect(c.weapons.filter((w) => w.trueStrike).map((w) => w.ability)).toEqual(['wis', 'wis', 'wis'])
-    const t = makeCharacter({ ...Fighter, species: 'tiefling', lineage: 'infernal' })
-    expect(t.spells.map((s) => s.id)).toEqual(['fire-bolt'])
-    expect(t.resist).toEqual(['fire'])
-  })
-
-  test('a saved character reads back the same, and nonsense is refused', () => {
-    for (const b of Object.values(PRESETS)) expect(readBuild(JSON.parse(JSON.stringify(b)))).toEqual(b)
-    const bad: unknown[] = [
-      null, 7, {}, [], { ...Fighter, species: 'toString' }, { ...Fighter, weapons: { club: -1 } }, { ...Fighter, weapons: { nuke: 1 } },
-      { ...Fighter, spells: 'fire-bolt' }, { ...Fighter, scores: {} }, { ...Fighter, armor: 'plate' }, { ...Fighter, elfCantrip: ['x'] },
-    ]
-    for (const b of bad) expect(() => readBuild(b)).toThrow()
-  })
-})
-
-describe('new rules', () => {
-  test('dice averages with Great Weapon Fighting', () => {
-    expect(averageOf([2, 6], 3)).toBeCloseTo(8)
-    expect(averageBestOfTwo([1, 4], 3)).toBeCloseTo(3 * (9 / 16) + 4 * (7 / 16))
-  })
-
+describe('rules that created characters bring', () => {
   test('Resistance halves damage, rounding down', () => {
     const { combat, foe } = fight(Wizard, { ...Fighter, species: 'tiefling', lineage: 'infernal' }, 6)
     rolls([19, 20], [9, 10])
@@ -142,11 +49,11 @@ describe('new rules', () => {
   })
 
   test('a breath weapon goes by Constitution and runs out', () => {
-    const { combat, foe, me } = fight({ ...Fighter, species: 'dragonborn', lineage: 'red' }, Cleric, 6)
+    const { combat, foe, me } = fight({ ...Fighter, species: 'dragonborn', lineage: 'red' }, Cleric, 3)
     rolls([10, 20], [7, 10]) // 10+1 is under DC 12
     combat.perform(use(combat, 'breath-weapon'))
     expect(foe.hp).toBe(4)
-    expect(me.uses.get('breath-weapon')).toBe(1)
+    expect(me.left('breath')).toBe(1)
   })
 
   test('Fire’s Burn adds to a hit, and Frost’s Chill slows as well', () => {
@@ -238,6 +145,21 @@ describe('new rules', () => {
     rolls([12, 20], [2, 4], [1, 6]) // 12+3+2 = 17
     combat.perform(use(combat, 'mace'))
     expect(foe.hp).toBe(10)
+  })
+
+  test('Resistance is offered against what the enemy can do, and takes 1d4 off once a turn', () => {
+    const { combat, me } = fight(Cleric, Rogue)
+    const ids = combat.options.flatMap((o) => (o.kind === 'spell' ? [o.spell.id] : []))
+    expect(ids.filter((id) => id.startsWith('resistance'))).toEqual(['resistance-piercing'])
+    expect(ids).not.toContain('spare-the-dying') // nobody to save
+    combat.perform(use(combat, 'resistance-piercing'))
+    combat.endTurn()
+    rolls([15, 20], [5, 6], [3, 4], [20, 20]) // 5+3 damage, less 3; then a save to keep Concentration
+    combat.perform(use(combat, 'shortsword'))
+    expect(me.hp).toBe(11 - 5)
+    rolls([15, 20], [10, 20], [2, 4], [2, 6], [20, 20]) // Vex gives Advantage, and so Sneak Attack
+    combat.perform(use(combat, 'dagger', true)) // no second reduction
+    expect(me.hp).toBe(11 - 5 - 4)
   })
 
   test('Chill Touch stops healing and Ray of Sickness spoils aim, to the end of the caster’s next turn', () => {

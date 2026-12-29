@@ -5,6 +5,7 @@ computer. A sibling of [HERO Combat](https://github.com/GeorgeRuban/HeroCombatAp
 
 ## Running it
 
+    git clone --recurse-submodules https://github.com/GeorgeRuban/DnDCombatApplet
     npm install
     npm run dev      # play it
     npm test         # check the rules
@@ -12,15 +13,16 @@ computer. A sibling of [HERO Combat](https://github.com/GeorgeRuban/HeroCombatAp
 
 ## Where things are
 
-- `src/engine/build.ts`: creating characters, and the ready-made ones
-- `src/engine/equipment.ts`, `spells.ts`: what there is to choose from
-- `src/engine/characters.ts`: what a finished character is
 - `src/engine/combat.ts`: the rules; knows nothing of the interface
 - `src/engine/ai.ts`: the computer player, and many-fight simulation
-- `src/engine/dice.ts`, `rng.ts`: dice, odds, and seedable randomness
 - `src/app/arena.ts`: the state behind the interface
-- `src/app/saved.ts`: characters kept in the browser, and files to share them
 - `src/components/`: the interface
+- `five-floors-down/`: a fixed version of [Five Floors Down](https://github.com/GeorgeRuban/FiveFloorsDown), whose code
+  for characters this app shares: creating them (`src/engine/build.ts`, `src/components/Creator.tsx`), equipment, spells,
+  dice, and keeping them in the browser (`src/app/builds.ts`)
+
+If `five-floors-down/` is empty, `git submodule update --init` fills it. To take up a newer version of the shared code, run
+`git submodule update --remote`, test, and commit. Don't edit the files there: change them in their own repository.
 
 ## Rules
 
@@ -42,6 +44,7 @@ Creating characters:
 - Choices that don't matter in a duel, such as skills and languages, are left out, and so are spells the app can't cast.
 - Equipment is bought with the gold the class and background give instead of their packages.
 - Weapons with Reach are left out. Cleave does nothing, because there is no second enemy.
+- A dragonborn's breath weapon is always the 15-foot cone.
 - With a shield, there is no attacking with a second weapon.
 - Humans and tieflings are Medium. A human's extra feat can't be Skilled or Magic Initiate (Druid).
 
@@ -51,7 +54,8 @@ Things that happen by themselves, where the rules give a choice:
 - A goliath's boon is used at the first chance, except Cloud's Jaunt. The computer never uses Cloud's Jaunt.
 - Push always pushes the full 10 feet.
 - Anyone Prone stands up as soon as they have the movement.
-- The computer never casts Bless or Shield of Faith.
+- The computer never casts Bless, Shield of Faith or Resistance.
+- Resistance is offered only against damage the enemy can do. Spare the Dying has no use, since a fight ends at 0 Hit Points.
 
 ## Attribution
 

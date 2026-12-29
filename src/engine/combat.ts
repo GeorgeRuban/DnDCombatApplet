@@ -3,12 +3,13 @@
  * The engine offers the current combatant's legal options and carries out the
  * chosen one; who chooses (a player or ai.ts) is not its business.
  */
-import { type Character, type Giant, type Spell, type Weapon, PROFICIENCY, type Ability, modifier } from './characters'
+import { type Character, type Giant, type Spell, type Weapon, PROFICIENCY, type Ability, modifier } from '../../five-floors-down/src/engine/characters'
 import {
   type D20, type Dice, type Edge, averageBestOfTwo, averageOf, critChance, diceText, die, hitChance, roll, rollD20,
   saveFailChance, signed,
-} from './dice'
-import { random } from './rng'
+} from '../../five-floors-down/src/engine/dice'
+import { random } from '../../five-floors-down/src/engine/rng'
+import { RESISTANCE } from '../../five-floors-down/src/engine/spells'
 
 export type Side = 0 | 1
 export const other = (side: Side): Side => (side === 0 ? 1 : 0)
@@ -68,9 +69,6 @@ interface Damage {
   type: string
 }
 
-/** How often a goliath can call on a giant ancestor. */
-const GIANT_USES = 2
-
 /** A character in a fight. */
 export class Combatant {
   readonly character: Character
@@ -83,11 +81,9 @@ export class Combatant {
   slots: number
   /** Magic Initiate spells not yet cast for free. */
   freeSpells: Set<string>
-  /** Uses left of things with their own limit, by id. */
-  uses = new Map<string, number>()
+  /** Uses left of things with their own limit, by pool. */
+  uses: Map<string, number>
   inspired: boolean
-  secondWinds: number
-  rushes: number
   relentlessLeft: boolean
   /** Remaining throwing weapons, by weapon id. */
   carried = new Map<string, number>()
@@ -102,6 +98,8 @@ export class Combatant {
   dodging = false
   sneakUsed = false
   savageUsed = false
+  /** The Resistance cantrip has helped this turn. */
+  resisted = false
   /** The Light weapon attacked with this turn, which allows an off-hand attack. */
   lightAttack: { id: string; thrown: boolean } | null = null
 
@@ -129,13 +127,10 @@ export class Combatant {
     this.name = character.name
     this.hp = character.hp
     this.square = START[side]
-    this.slots = character.slots
+    this.slots = character.slots[0]
+    this.uses = new Map(Object.entries(character.pools))
     this.freeSpells = new Set(character.freeSpells)
     this.inspired = character.inspired ?? false
-    if (character.giant) this.uses.set('giant', GIANT_USES)
-    for (const s of character.spells) if (s.uses) this.uses.set(s.id, s.uses)
-    this.secondWinds = character.secondWind ?? 0
-    this.rushes = character.adrenalineRush ?? 0
     this.relentlessLeft = character.relentless ?? false
     for (const w of character.weapons) if (w.count) this.carried.set(w.id, w.count)
   }
@@ -191,7 +186,7 @@ export class Combatant {
   }
 
   canPayFor(spell: Spell): boolean {
-    if (spell.uses) return this.uses.get(spell.id)! > 0
+    if (spell.pool) return this.left(spell.pool) > 0
     return spell.level === 0 || this.hasFree(spell) || (this.slots > 0 && !this.slotSpentThisTurn)
   }
 
@@ -211,11 +206,16 @@ export class Combatant {
 
   /** Whether it can use this giant's boon now. */
   hasBoon(giant: Giant): boolean {
-    return this.hp > 0 && this.character.giant === giant && this.uses.get('giant')! > 0
+    return this.hp > 0 && this.character.giant === giant && this.left('giant') > 0
   }
 
-  spend(id: string): void {
-    this.uses.set(id, this.uses.get(id)! - 1)
+  /** Uses left in a pool. */
+  left(pool: string): number {
+    return this.uses.get(pool) ?? 0
+  }
+
+  spend(pool: string): void {
+    this.uses.set(pool, this.left(pool) - 1)
   }
 
   /** How many of a weapon are to hand. */
@@ -301,8 +301,8 @@ export class Combat {
       for (const spell of c.spells) {
         if (spell.time === 'bonus' && this.castable(me, spell, distance)) out.push({ kind: 'spell', spell })
       }
-      if (me.secondWinds > 0 && me.hp < c.hp && me.noHealingTurns === 0) out.push({ kind: 'secondWind' })
-      if (me.rushes > 0) out.push({ kind: 'adrenalineRush' })
+      if (me.left('secondWind') > 0 && me.hp < c.hp && me.noHealingTurns === 0) out.push({ kind: 'secondWind' })
+      if (me.left('rush') > 0) out.push({ kind: 'adrenalineRush' })
       if (me.hasBoon('cloud')) out.push({ kind: 'jaunt' })
     }
     return out
@@ -323,6 +323,8 @@ export class Combat {
 
   private castable(me: Combatant, spell: Spell, distance: number): boolean {
     if (!me.canPayFor(spell)) return false
+    if (spell.kind === 'spare') return false // there's nobody to save
+    if (spell.id.startsWith(RESISTANCE) && !doesDamage(this.foeOf(me).character, spell.type!)) return false
     if (spell.kind === 'heal') return me.hp < me.character.hp && me.noHealingTurns === 0
     if (spell.kind === 'tempHp') return me.tempHp === 0
     if (spell.kind === 'concentration') return me.concentration !== spell.id
@@ -331,7 +333,7 @@ export class Combat {
 
   /** Whether a combatant can move through the enemy's space: Halfling Nimbleness needs a larger enemy. */
   canPass(me: Combatant): boolean {
-    return !!me.character.nimble && !this.foeOf(me).character.small
+    return !!me.character.nimble && this.foeOf(me).character.size > me.character.size
   }
 
   /** Feet of movement to walk between two squares. The enemy's space is Difficult Terrain. */
@@ -560,11 +562,11 @@ export class Combat {
         this.log(me, 'info', `${me.name} takes the Dodge action`)
         break
       case 'secondWind':
-        me.secondWinds--
+        me.spend('secondWind')
         this.heal(me, roll([1, 10]) + 1, 'Second Wind')
         break
       case 'adrenalineRush':
-        me.rushes--
+        me.spend('rush')
         me.dashes++
         me.tempHp = Math.max(me.tempHp, PROFICIENCY)
         this.log(me, 'info', `${me.name} uses Adrenaline Rush: Dash and ${PROFICIENCY} Temporary HP`)
@@ -608,7 +610,7 @@ export class Combat {
     foe.sapped = false
     foe.slows.clear()
     // These are limits per turn, anyone's turn.
-    for (const f of this.combatants) f.sneakUsed = f.savageUsed = f.slotSpentThisTurn = false
+    for (const f of this.combatants) f.sneakUsed = f.savageUsed = f.resisted = f.slotSpentThisTurn = false
     this.getUp(me)
   }
 
@@ -721,7 +723,7 @@ export class Combat {
   }
 
   private cast(me: Combatant, foe: Combatant, spell: Spell): void {
-    if (spell.uses) me.spend(spell.id)
+    if (spell.pool) me.spend(spell.pool)
     else if (me.hasFree(spell)) me.freeSpells.delete(spell.id)
     else if (spell.level > 0) {
       me.slots--
@@ -814,7 +816,14 @@ export class Combat {
         return { ...p, amount: p.amount - off }
       })
     }
-    // Reductions come first, then Resistance.
+    const eased = foe.resisted ? undefined : dealt.find((p) => p.amount > 0 && foe.concentration === RESISTANCE + p.type)
+    if (eased) {
+      foe.resisted = true
+      const less = Math.min(eased.amount, die(4))
+      dealt = dealt.map((p) => (p === eased ? { ...p, amount: p.amount - less } : p))
+      this.log(foe, 'info', `Resistance takes ${less} off the ${eased.type} damage to ${foe.name}`)
+    }
+    // Reductions come first, then Resistance to the damage type.
     dealt = dealt.map((p) => (resists(foe, p.type) ? { ...p, amount: Math.floor(p.amount / 2) } : p))
     const amount = dealt.reduce((sum, p) => sum + p.amount, 0)
     const absorbed = Math.min(foe.tempHp, amount)
@@ -856,6 +865,12 @@ export class Combat {
 const diceOf = (o: Option & { kind: 'weapon' }): Dice => (o.thrown && o.weapon.thrownDice) || o.weapon.dice
 
 const resists = (f: Combatant, type: string | undefined): boolean => type !== undefined && f.character.resist.includes(type)
+
+const GIANT_DAMAGE: Partial<Record<Giant, string>> = { fire: 'fire', frost: 'cold', storm: 'thunder' }
+
+/** Whether a character has any way to do a type of damage. */
+const doesDamage = (c: Character, type: string): boolean =>
+  c.weapons.some((w) => w.type === type) || c.spells.some((s) => !!s.dice && s.type === type) || (!!c.giant && GIANT_DAMAGE[c.giant] === type)
 
 /** Average a chance over the d4 that Bless adds, if there is one. */
 const withBless = (f: Combatant, chance: (extra: number) => number): number =>

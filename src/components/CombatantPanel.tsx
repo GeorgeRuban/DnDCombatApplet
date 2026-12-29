@@ -1,7 +1,8 @@
 import type { Arena, Controller } from '../app/arena'
-import { ABILITIES, modifier } from '../engine/characters'
+import { ABILITIES, modifier } from '../../five-floors-down/src/engine/characters'
 import type { Combatant, Side } from '../engine/combat'
-import { diceText, signed } from '../engine/dice'
+import { diceText, signed } from '../../five-floors-down/src/engine/dice'
+import { spellNames } from '../../five-floors-down/src/engine/spells'
 
 function conditions(f: Combatant): string[] {
   const out: string[] = []
@@ -19,16 +20,16 @@ function conditions(f: Combatant): string[] {
   return out
 }
 
+/** Things with limited uses that matter in a duel. */
+const POOLS = { giant: 'Giant’s boon', breath: 'Breath Weapon', secondWind: 'Second Wind', rush: 'Adrenaline Rush' }
+
 function resources(f: Combatant): string[] {
   const c = f.character
   const out: string[] = []
-  if (c.slots) out.push(`Spell slots ${f.slots}/${c.slots}`)
+  if (c.slots[0]) out.push(`Spell slots ${f.slots}/${c.slots[0]}`)
   if (c.freeSpells.length) out.push(`Magic Initiate ${f.freeSpells.size ? 'ready' : 'used'}`)
-  if (c.giant) out.push(`Giant’s boon ${f.uses.get('giant')}/2`)
-  for (const s of c.spells) if (s.uses) out.push(`${s.name} ${f.uses.get(s.id)}/${s.uses}`)
+  for (const [pool, name] of Object.entries(POOLS)) if (c.pools[pool]) out.push(`${name} ${f.left(pool)}/${c.pools[pool]}`)
   if (c.inspired) out.push(`Heroic Inspiration ${f.inspired ? 'ready' : 'used'}`)
-  if (c.secondWind) out.push(`Second Wind ${f.secondWinds}/${c.secondWind}`)
-  if (c.adrenalineRush) out.push(`Adrenaline Rush ${f.rushes}/${c.adrenalineRush}`)
   if (c.relentless) out.push(`Relentless Endurance ${f.relentlessLeft ? 'ready' : 'used'}`)
   for (const w of c.weapons) if (w.thrown && w.count) out.push(`${w.name}s ${f.carried.get(w.id)}/${w.count}`)
   return out
@@ -78,7 +79,7 @@ export default function CombatantPanel({ arena, side }: { arena: Arena; side: Si
         </table>
         <p>{c.armor}. Speed {c.speed} ft.</p>
         <p>{c.weapons.map((w) => `${w.name} ${diceText(w.dice, modifier(c.abilities[w.ability]))}${w.mastery ? ` (${w.mastery})` : ''}`).join(', ')}.</p>
-        {c.spells.length > 0 && <p>Spells: {c.spells.map((s) => s.name).join(', ')}{c.shield && ', Shield'}.</p>}
+        {c.spells.length > 0 && <p>Spells: {spellNames(c).join(', ')}.</p>}
         <ul>{c.traits.map((t) => <li key={t}>{t}</li>)}</ul>
       </details>
     </section>
